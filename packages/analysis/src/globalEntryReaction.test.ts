@@ -1,9 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {gunzipSync} from "node:zlib";
 import {globalEntryReactions} from "./globalEntryReaction.js";
-import type {GlobalReport} from "@pulse/schemas";
+import {prepareGlobalReport,globalContextTimeframe} from "./globalReport.js";
+import {globalEntryStudyObstacles,globalEntryOpposition} from "./globalRouteObstacles.js";
+import {GlobalReportSchema,candleCloseTime,globalPrimaryTargetFirstContact,globalPrimaryStructuralObstacles,globalCanonicalStructuralTargets,type GlobalReport} from "@pulse/schemas";
 
 const HOUR=3600000,BORN=Date.UTC(2026,10,17,12);
+test("canonical source selection retains a distinct far zone edge after an overlapping same-price pivot in both directions",()=>{
+  for(const reflected of [false,true]){
+    const side=reflected?"long":"short",p=(n:number)=>reflected?200-n:n;
+    const candles=[{ts:0,open:p(94),close:p(95),low:p(reflected?96:90),high:p(reflected?90:96)},
+      {ts:HOUR,open:p(92),close:p(93),low:p(reflected?94:80),high:p(reflected?80:94)},
+      {ts:2*HOUR,open:p(101),close:p(100),low:p(reflected?102:99),high:p(reflected?99:102)}];
+    const zones=[{role:reflected?"resistance":"support",startTs:2*HOUR,knownAt:3*HOUR,lower:p(reflected?110:80),upper:p(reflected?80:110)}];
+    const pivots=[{ts:0,price:p(90),kind:reflected?"high":"low",confirmedAt:0},{ts:HOUR,price:p(80),kind:reflected?"high":"low",confirmedAt:HOUR}];
+    const raw=globalPrimaryStructuralObstacles(side,100,2,3*HOUR,candles,zones,pivots,"1H");
+    assert.equal(raw.filter(t=>t.price===p(80)).length,2,"Do not deduplicate distinct causal witnesses before interval selection");
+    const targets=globalCanonicalStructuralTargets(side,100,raw,candles,zones,pivots,"1H");
+    assert.deepEqual(targets.map(t=>[t.price,t.basis]),[[p(90),"confirmed_swing"],[p(80),"structure_zone"]]);
+    assert.equal(targets[1].anchorTs,2*HOUR);assert.equal(targets[1].knownAt,3*HOUR);
+    assert.equal(globalPrimaryTargetFirstContact(side,100,targets[1],candles,zones),p(80),"A real far edge retains a point rather than claiming the opposing band's facing edge");
+    assert.equal(globalEntryOpposition({horizonContext:{zones}} as GlobalReport,side,{lower:100,upper:100}).length,1,"Source provenance does not waive the blocked entry overlap");
+  }
+});
 function fixture():GlobalReport{
   return {snapshot:{observedAt:new Date(BORN).toISOString(),source:"okx-public-spot",pricePrecision:2},currentMarket:{quote:{price:99,ts:BORN}},entryStudy:{status:"available",observedAt:new Date(BORN).toISOString(),source:"okx-public-spot",timeframe:"4H",atr:[{ts:BORN-4*HOUR,value:4}],candles:[
     {ts:BORN-8*HOUR,open:104,high:107,low:99,close:103,volume:1,confirmed:true},
@@ -67,4 +88,57 @@ test("a completed break uses the previously known boundary, not the impulse open
   assert.equal(p.entry,102);assert.equal(p.invalidation,102);assert.equal(p.stop,104);assert.equal(p.level!.knownAt,BORN-8*HOUR);
   s.pivots[0].confirmedAt=BORN-4*HOUR;
   assert.ok(!globalEntryReactions(r).some(p=>p.kind==="completed_break"),"A pivot learned at the break close was not available before the break");
+});
+
+test("a study obstacle inside the first primary wick cannot displace that primary objective in either direction",()=>{
+  // This development-period construction failure predates outcome evaluation.
+  // Rebuild its exact causal inputs from the checked-in public-price archive.
+  type Row=[number,number,number,number,number,number];
+  const archive=JSON.parse(gunzipSync(readFileSync(new URL("../../../docs/backtests/data/btc-okx-20261020.json.gz",import.meta.url))).toString()) as {frames:Record<string,Row[]>};
+  const at=Date.UTC(2025,9,21,8),fifteen=archive.frames["15m"].filter(c=>c[0]+900000<=at);
+  const aggregate=(size:number):Row[]=>{
+    const duration=size*900000,groups=new Map<number,Row[]>();
+    for(const c of fifteen){const start=Math.floor(c[0]/duration)*duration,g=groups.get(start)??[];g.push(c);groups.set(start,g);}
+    return [...groups].flatMap(([ts,g])=>g.length===size&&g.every((c,i)=>c[0]===ts+i*900000)?[[ts,g[0][1],Math.max(...g.map(c=>c[2])),Math.min(...g.map(c=>c[3])),g.at(-1)![4],g.reduce((sum,c)=>sum+c[5],0)] as Row]:[]);
+  };
+  const raw={...archive.frames,"1H":aggregate(4),"4H":aggregate(16)};
+  for(const reflected of [false,true]){
+    const p=(value:number)=>reflected?300000-value:value;
+    const markets=Object.entries(raw).map(([bar,rows])=>({bar,instId:"BTC-USDT",source:"okx-public-spot",fetchedAt:new Date(at).toISOString(),ticker:{priceCurrency:"USDT",last:p(fifteen.at(-1)![4]),ts:String(at)},candles:rows.filter(c=>(candleCloseTime(c[0],bar)??Infinity)<=at).slice(-520).map(([ts,open,high,low,close,volume])=>({ts,open:p(open),high:p(reflected?low:high),low:p(reflected?high:low),close:p(close),volume,confirmed:true}))}));
+    const r=prepareGlobalReport({market:markets.find(m=>m.bar==="1Dutc")!,contextMarket:markets.find(m=>m.bar===globalContextTimeframe("1Dutc")),hierarchyMarkets:markets,tier:"premium",lang:"en"}),plan=r.discretionaryPlan!;
+    assert.equal(plan.side,reflected?"long":"short");assert.equal(plan.entryBasis.kind,"entry_reaction");
+    const inside=p(107652),expected=p(107421.4),contact=p(108262.1);
+    assert.ok(globalEntryStudyObstacles(r,plan.side).some(t=>t.price===inside),"Retain the real study obstacle as evidence");
+    assert.equal(plan.targets[0].timeframe,"1Dutc");assert.equal(plan.targets[0].price,expected,"The first primary objective cannot be silently skipped");
+    assert.equal(globalPrimaryTargetFirstContact(plan.side,plan.entryBasis.price,plan.targets[0],r.candles,r.horizonContext?.zones),contact);
+    assert.ok(inside>=plan.priceZones!.targets[0].lower&&inside<=plan.priceZones!.targets[0].upper,"The study point is already inside the earlier primary target interval");
+    assert.equal(plan.targets.length,3);assert.ok(plan.targets.every(t=>t.timeframe==="1Dutc"));
+    assert.deepEqual(plan.executionPolicy!.targetAllocations,[.5,.3,.2]);assert.equal(plan.executionPolicy!.targetAllocations.reduce((sum,a)=>sum+a,0),1);
+    assert.equal(GlobalReportSchema.safeParse(r).success,true);
+  }
+});
+
+test("an unconstructible break direction cannot make a same-side reaction the core plan's alternate",()=>{
+  type Row=[number,number,number,number,number,number];
+  const dir=new URL("../../../docs/backtests/strategy-research-v2/data/",import.meta.url);
+  const archive=JSON.parse(gunzipSync(readFileSync(new URL("BTCUSDT.json.gz",dir))).toString()) as {datasets:Record<string,Row[]>};
+  const context=JSON.parse(gunzipSync(readFileSync(new URL("BTCUSDT-context.json.gz",dir))).toString()) as {rows:Row[]};
+  const at=1733414400000,day=24*HOUR;
+  const daily=[...context.rows,...archive.datasets["1d"]].filter((c,i,all)=>all.findIndex(b=>b[0]===c[0])===i).sort((a,b)=>a[0]-b[0]);
+  const aggregate=(rows:Row[],start:(ts:number)=>number):Row[]=>{
+    const groups=new Map<number,Row[]>();for(const c of rows){const ts=start(c[0]),g=groups.get(ts)??[];g.push(c);groups.set(ts,g);}
+    return [...groups].map(([ts,g])=>[ts,g[0][1],Math.max(...g.map(c=>c[2])),Math.min(...g.map(c=>c[3])),g.at(-1)![4],g.reduce((sum,c)=>sum+c[5],0)]);
+  };
+  const raw={"1H":aggregate(archive.datasets["15m"],ts=>Math.floor(ts/HOUR)*HOUR),"4H":aggregate(archive.datasets["15m"],ts=>Math.floor(ts/(4*HOUR))*4*HOUR),"1Dutc":daily,"1Wutc":aggregate(daily,ts=>Math.floor((ts-4*day)/(7*day))*7*day+4*day),"1Mutc":aggregate(daily,ts=>{const d=new Date(ts);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);})};
+  const last=archive.datasets["15m"].filter(c=>c[0]+900000<=at).at(-1)!;
+  for(const reflected of [false,true]){
+    const p=(value:number)=>reflected?300000-value:value;
+    const markets=Object.entries(raw).map(([bar,rows])=>({bar,instId:"BTC-USDT",source:"binance-public-spot",fetchedAt:new Date(at).toISOString(),ticker:{priceCurrency:"USDT",last:p(last[4]),ts:String(at)},candles:rows.filter(c=>(candleCloseTime(c[0],bar)??Infinity)<=at).slice(-520).map(([ts,open,high,low,close,volume])=>({ts,open:p(open),high:p(reflected?low:high),low:p(reflected?high:low),close:p(close),volume,confirmed:true}))}));
+    const r=prepareGlobalReport({market:markets.find(m=>m.bar==="1Dutc")!,contextMarket:markets.find(m=>m.bar===globalContextTimeframe("1Dutc")),hierarchyMarkets:markets,tier:"premium",lang:"en"});
+    const plan=r.discretionaryPlan!,desired=reflected?"short":"long";
+    assert.ok(globalEntryReactions(r).some(c=>c.kind==="completed_break"&&c.side===desired));
+    assert.equal(plan.side,reflected?"long":"short");assert.equal(plan.entryBasis.kind,"structure_zone","No primary objective can construct the requested break plan");
+    assert.ok(!r.alternatePlan||r.alternatePlan.side!==plan.side);
+    assert.equal(GlobalReportSchema.safeParse(r).success,true);
+  }
 });

@@ -1,6 +1,6 @@
 # BTC daily and weekly entry correction
 
-Status: implementation, incident replay and production UI verification completed on November 19, 2026. Production code `cd22321` passed Railway and Vercel deployment checks. Both BTC horizons show all three sourced targets in their cards and native chart.
+The November 19 deployment passed the frozen regression and production UI checks under commit `cd22321`. Both BTC horizons displayed three sourced targets in their cards and native charts. **Issue 1 remains open** for strategy quality. See the [historical setup audit](BTC_SETUP_QUALITY_AUDIT_2026-11-18.md) for the scope and limitations of the earlier replay.
 
 The earlier audit is retained in `BTC_SETUP_QUALITY_AUDIT_2026-11-18.md`. Its archived prices and observations have not been rewritten.
 
@@ -70,6 +70,21 @@ The deployed app was checked with the existing TEST pass on Base at approximatel
 These are captured conditional plans. They do not predict a return to entry. Both passed their saved risk rules at the captured assessment. The daily report retained a separately sourced long alternate. The current weekly report had no surviving opposing daily reaction. Its nearby structural buy edge had already been crossed in the inspected snapshot, and a farther support source failed the payoff floor; no substitute or tighter stop was manufactured to force an alternate.
 
 Real wheel zoom changed the deployed weekly native range from `202..575` to `205.01006036217302..575`; drag pan changed it to `168.88933601609654..538.8792756539235`. A successful Refresh evidence response preserved that exact fractional range. The repeated test passed without pressing Reset. The isolated TEST workspace was then locked and its browser/signer process exited.
+
+## November 29 market snapshot regression
+
+The deployed checks above covered the snapshots and workspace available on November 19. The later BTC daily report exposed a disagreement between target construction and schema validation. Terminal rejected the complete daily snapshot with HTTP 503, so the selected chart and its calculated indicator series could not mount.
+
+A local replay used confirmed OKX BTC-USDT candles that closed by 18:42:11 UTC on November 29 and the 60,732.10 quote shown in the screenshot. The committed baseline reproduced the daily target-order validation failure. With shared target selection, the daily and weekly snapshots both validate with their three sourced objectives. The frozen inputs and expected prices are covered by `packages/analysis/src/terminalMarketTargetOrder.test.ts`.
+
+| Setup | Entry | Hard SL | Entry distance | Stop source |
+| --- | ---: | ---: | ---: | --- |
+| 1D long | 59,091.70 | 58,516.36 | 575.34 USDT (0.97%) | 0.63× 4H ATR14 |
+| 1W short | 61,272.90 | 62,801.14 | 1,528.24 USDT (2.49%) | 0.50× 1D ATR14 |
+
+Both stops originate from the execution study. The weekly stop is approximately 0.22× the latest weekly ATR14, and the daily stop is approximately 0.20× the latest daily ATR14. These measurements explain the displayed stops. Issue 1 remains open for strategy quality.
+
+Local Chrome exercised the Terminal workspace with a fixture API and a saved three-output candle indicator. It showed the injected daily 503, recovered through **Retry market**, and replotted the same indicator on 1D → 1W → 1D. The three native series contained 501, 471 and 470 points on 1D and 444, 414 and 413 on 1W. The workspace fit 1,440px and 390px viewports and showed the new stop distances. Production deployment and a live workspace retest are pending. The replay and browser check used public data and local fixtures without wallet activity.
 
 Recorded evidence:
 

@@ -8,6 +8,53 @@ import {GlobalStrategyMixSchema,GlobalMarketEvidenceSchema} from "./globalMarket
 const price = z.number().finite().positive();
 const time = z.number().finite().nonnegative();
 const seriesPoint = z.object({ ts: time, value: z.number().finite() });
+type PrimaryTargetSource={price:number;anchorTs:number;knownAt:number;basis:string};
+type PrimaryTargetCandle={ts:number;open:number;close:number;high:number;low:number};
+type PrimaryTargetZone={role:string;startTs:number;knownAt:number;lower:number;upper:number};
+export type GlobalPrimaryStructuralTarget={price:number;anchorTs:number;knownAt:number;basis:"confirmed_swing"|"structure_zone"};
+function primaryTargetBand(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>){
+  const point={lower:target.price,upper:target.price};
+  if(target.basis==="structure_zone"){
+    const zone=zones.find(s=>s.role===(side==="long"?"resistance":"support")&&s.startTs===target.anchorTs&&s.knownAt===target.knownAt&&(side==="long"?s.lower:s.upper)===target.price);
+    return zone?{lower:zone.lower,upper:zone.upper}:point;
+  }
+  if(target.basis==="confirmed_swing"||target.basis==="observed_extreme"){
+    const c=candles.find(c=>c.ts===target.anchorTs);
+    if(c){const lower=side==="long"?Math.max(c.open,c.close):c.low,upper=side==="long"?c.high:Math.min(c.open,c.close);return (side==="long"?lower<=entryPrice:upper>=entryPrice)?point:{lower,upper};}
+  }
+  return point;
+}
+/** First contact uses the final evidenced band, not the pivot's remote end. */
+export function globalPrimaryTargetFirstContact(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>=[]):number{
+  const band=primaryTargetBand(side,entryPrice,target,candles,zones);return side==="long"?band.lower:band.upper;
+}
+/** Keep distinct source witnesses until band selection; an overlapping pivot
+ * witness must not erase a nonoverlapping zone edge at the same price. */
+export function globalPrimaryStructuralObstacles(side:"long"|"short",entry:number,precision:number,cutoff:number,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>,pivots:ReadonlyArray<{ts:number;price:number;kind:string;confirmedAt:number|null}>,timeframe:string):GlobalPrimaryStructuralTarget[]{
+  const sign=side==="long"?1:-1,last=candles.at(-1);
+  if(!last)return [];
+  return [...pivots.flatMap(a=>{
+    const knownAt=a.confirmedAt===null?null:candleCloseTime(a.confirmedAt,timeframe);
+    return knownAt!==null&&knownAt<=cutoff&&a.kind===(side==="long"?"high":"low")&&sign*(last.close-a.price)<=0?[{price:a.price,anchorTs:a.ts,knownAt,basis:"confirmed_swing" as const}]:[];
+  }),...zones.filter(s=>s.knownAt<=cutoff&&s.role===(side==="long"?"resistance":"support")).flatMap(s=>[s.lower,s.upper].map(price=>({price,anchorTs:s.startTs,knownAt:s.knownAt,basis:"structure_zone" as const})))].filter(t=>sign*(t.price-entry)>10**-precision).sort((a,b)=>sign*(a.price-b.price));
+}
+/** One causal canonical sequence for construction and independent validation.
+ * Far zone edges keep exact zone provenance and point prices; an entry inside
+ * opposition remains blocked by the separate overlap/payoff checks. */
+export function globalCanonicalStructuralTargets(side:"long"|"short",entryPrice:number,levels:ReadonlyArray<{price:number;anchorTs:number;knownAt:number}>,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>,pivots:ReadonlyArray<{ts:number;price:number;kind:string;confirmedAt:number|null}>,timeframe:string):GlobalPrimaryStructuralTarget[]{
+  const expected:GlobalPrimaryStructuralTarget[]=[],bands:Array<{lower:number;upper:number}>=[];
+  const zoneFor=(a:{price:number;anchorTs:number;knownAt:number})=>zones.find(s=>s.role===(side==="long"?"resistance":"support")&&s.startTs===a.anchorTs&&s.knownAt===a.knownAt&&(s.lower===a.price||s.upper===a.price));
+  for(const a of levels){
+    const sourceZone=zoneFor(a),pivot=pivots.some(x=>x.ts===a.anchorTs&&x.price===a.price&&x.kind===(side==="long"?"high":"low")&&x.confirmedAt!==null&&candleCloseTime(x.confirmedAt,timeframe)===a.knownAt);
+    if(!sourceZone&&!pivot)continue;
+    if(expected.some(b=>{const prior=zoneFor(b);return a.price===b.price||!!sourceZone&&!!prior&&sourceZone.lower<=prior.upper&&sourceZone.upper>=prior.lower;}))continue;
+    const target:GlobalPrimaryStructuralTarget={price:a.price,anchorTs:a.anchorTs,knownAt:a.knownAt,basis:expected.length===0&&pivot?"confirmed_swing":sourceZone?"structure_zone":"confirmed_swing"};
+    const band=primaryTargetBand(side,entryPrice,target,candles,zones);
+    if(bands.some(prior=>band.lower<=prior.upper&&band.upper>=prior.lower))continue;
+    expected.push(target);bands.push(band);if(expected.length===3)break;
+  }
+  return expected;
+}
 export const GlobalCandleSchema = z.object({ ts: time, open: price, high: price, low: price, close: price, volume: z.number().finite().nonnegative(), confirmed: z.boolean() });
 export const GlobalAnchorSchema = z.object({ id: z.string(), ts: time, price, kind: z.enum(["high", "low"]), confirmedAt: time.nullable(), label: z.string().optional() });
 export const GlobalLevelSchema = z.object({ id: z.string(), price, role: z.enum(["support", "resistance", "projection"]), anchorIds: z.array(z.string()), basis: z.enum(["swing", "extension", "retracement"]), ratio: z.number().optional() });
@@ -151,24 +198,8 @@ export const GlobalReportSchema = z.object({
     const selected=mix.candidates.find(c=>c.id===mix.selectedVariant),p=report.discretionaryPlan;
     if(selected&&(!p||p.side!==selected.side||p.family!==selected.family||p.entryBasis.price!==selected.source?.price||p.evidence?.testTs!==selected.event?.testTs))ctx.addIssue({code:"custom",message:"Only the selected admitted mix variant may supply the report's priced setup"});
   }
-  type StructuralObstacle={price:number;anchorTs:number;knownAt:number;basis:"confirmed_swing"|"structure_zone"};
-  const canonicalStructuralTargets=(p:NonNullable<GlobalReport["discretionaryPlan"]>,levels:StructuralObstacle[]):StructuralObstacle[]=>{
-    const expected:StructuralObstacle[]=[],bands:Array<{lower:number;upper:number}>=[];
-    for(const a of levels){
-      const sourceZone=report.horizonContext?.zones.find(s=>s.startTs===a.anchorTs&&s.knownAt===a.knownAt&&(s.lower===a.price||s.upper===a.price));
-      // Compare with retained exits, so a discarded overlapping band cannot
-      // suppress a later independent objective from the same route.
-      if(expected.some(b=>{const prior=report.horizonContext?.zones.find(s=>s.startTs===b.anchorTs&&s.knownAt===b.knownAt&&(s.lower===b.price||s.upper===b.price));return a.price===b.price||!!sourceZone&&!!prior&&sourceZone.lower<=prior.upper&&sourceZone.upper>=prior.lower;}))continue;
-      const zone=report.horizonContext?.zones.find(s=>s.role===(p.side==="long"?"resistance":"support")&&s.startTs===a.anchorTs&&s.knownAt===a.knownAt&&(p.side==="long"?s.lower:s.upper)===a.price),candle=report.candles.find(c=>c.ts===a.anchorTs);
-      let band=zone?{lower:zone.lower,upper:zone.upper}:candle?(p.side==="long"?{lower:Math.max(candle.open,candle.close),upper:candle.high}:{lower:candle.low,upper:Math.min(candle.open,candle.close)}):{lower:a.price,upper:a.price};
-      if(candle&&(p.side==="long"?band.lower<=p.entryBasis.price:band.upper>=p.entryBasis.price))band={lower:a.price,upper:a.price};
-      if(bands.some(prior=>band.lower<=prior.upper&&band.upper>=prior.lower))continue;
-      const pivot=report.indicators.pivots.some(x=>x.ts===a.anchorTs&&x.price===a.price&&x.kind===(p.side==="long"?"high":"low")&&x.confirmedAt!==null&&candleCloseTime(x.confirmedAt,report.snapshot.timeframe)===a.knownAt);
-      expected.push({...a,basis:expected.length===0&&pivot?"confirmed_swing":zone?"structure_zone":"confirmed_swing"});bands.push(band);
-      if(expected.length===3)break;
-    }
-    return expected;
-  };
+  type StructuralObstacle=GlobalPrimaryStructuralTarget;
+  const canonicalStructuralTargets=(p:NonNullable<GlobalReport["discretionaryPlan"]>,levels:StructuralObstacle[])=>globalCanonicalStructuralTargets(p.side,p.entryBasis.price,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe);
   if(report.setupPolicyVersion==="source-limits-v5"&&/^1[DW](utc)?$/i.test(report.snapshot.timeframe)){
     const study=report.entryStudy,expected=study?.status==="available"?study.timeframe:report.snapshot.timeframe;
     for(const p of [report.discretionaryPlan,report.alternatePlan])if(p&&(p.executionPolicy?.eventTimeframe!==expected||p.reference.timeframe!==expected||p.evidence&&p.evidence.timeframe!==expected))ctx.addIssue({code:"custom",message:"Current daily and weekly execution plans must retain the available entry-study timeframe or the primary timeframe when the entry study is unavailable"});
@@ -295,15 +326,13 @@ export const GlobalReportSchema = z.object({
       const sources=[{candles:report.candles,timeframe:report.snapshot.timeframe},...(report.entryStudy?.source===report.snapshot.source?[report.entryStudy]:[]),...(report.currentMarket?.frames??[])];
       if(!retained&&p.targets.some(t=>sign*(t.price-p.entry)<=0||!verifiedReaction&&policy?.entryRegion!=="source_edge"&&["confirmed_swing","observed_extreme","structure_zone"].includes(t.basis)&&sources.some(s=>candleLevelTouchedAfter(s.candles,s.timeframe,t.price,p.side,t.knownAt,cutoff))))ctx.addIssue({code:"custom",message:"Execution plans retain entry-relative objectives with unconsumed completed-candle sources"});
       if((policy?.entryRegion==="source_edge"||verifiedReaction)&&!retained){
-        const levels=[...report.indicators.pivots.flatMap(a=>{
-          const known=a.confirmedAt===null?null:candleCloseTime(a.confirmedAt,report.snapshot.timeframe);
-          return known!==null&&known<=cutoff&&a.kind===(p.side==="long"?"high":"low")&&sign*(report.candles.at(-1)!.close-a.price)<=0?[{price:a.price,anchorTs:a.ts,knownAt:known,basis:"confirmed_swing"}]:[];
-        }),...(report.horizonContext?.zones??[]).filter(s=>s.knownAt<=cutoff&&s.role===(p.side==="long"?"resistance":"support")).flatMap(s=>[s.lower,s.upper].map(price=>({price,anchorTs:s.startTs,knownAt:s.knownAt,basis:"structure_zone"})))].filter(t=>sign*(t.price-p.entry)>10**-report.snapshot.pricePrecision).sort((a,b)=>sign*(a.price-b.price));
+        const levels=globalPrimaryStructuralObstacles(p.side,p.entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe);
         const first=levels[0],target=p.targets[0];
         const version2=policy?.id==="structural-edge-passive-v2",version3=policy?.id==="structural-edge-passive-v3"||verifiedReaction;
         const matching=first&&target.price===first.price&&target.anchorTs===first.anchorTs&&target.knownAt===first.knownAt&&target.basis===first.basis;
         const primary=canonicalStructuralTargets(p,levels as StructuralObstacle[]);
-        const local=entryObjective&&primary[0]&&sign*(primary[0].price-entryObjective.price)>10**-report.snapshot.pricePrecision?entryObjective:undefined;
+        const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
+        const local=entryObjective&&primaryContact!==undefined&&sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision?entryObjective:undefined;
         const expected=local?[local,...primary.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
         const sequenceMatches=version3&&p.targets.length===expected.length&&p.targets.every((t,i)=>t.price===expected[i]?.price&&t.anchorTs===expected[i]?.anchorTs&&t.knownAt===expected[i]?.knownAt&&t.basis===expected[i]?.basis&&t.timeframe===expected[i]?.timeframe);
         const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price:matching;
@@ -364,7 +393,7 @@ export const GlobalReportSchema = z.object({
       if(t.basis==="observed_extreme")return report.candles.some(c=>c.ts===t.anchorTs&&(p.side==="long"?c.high:c.low)===t.price&&candleCloseTime(c.ts,report.snapshot.timeframe)===t.knownAt&&band.lower===(p.side==="long"?Math.max(c.open,c.close):c.low)&&band.upper===(p.side==="long"?c.high:Math.min(c.open,c.close)));
       return false;
     })());
-    const active=[...report.indicators.pivots.flatMap(a=>{const known=a.confirmedAt===null?null:candleCloseTime(a.confirmedAt,report.snapshot.timeframe);return known!==null&&known<=cutoff&&a.kind===(p.side==="long"?"high":"low")&&sign*(report.candles.at(-1)!.close-a.price)<=0?[{price:a.price,anchorTs:a.ts,knownAt:known,basis:"confirmed_swing"}]:[];}),...(report.horizonContext?.zones??[]).filter(s=>s.knownAt<=cutoff&&s.role===(p.side==="long"?"resistance":"support")).flatMap(s=>[s.lower,s.upper].map(price=>({price,anchorTs:s.startTs,knownAt:s.knownAt,basis:"structure_zone"})))].filter(t=>sign*(t.price-p.entry)>10**-report.snapshot.pricePrecision).sort((a,b)=>sign*(a.price-b.price));
+    const active=globalPrimaryStructuralObstacles(p.side,p.entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe);
     const first=active[0],target=p.targets[0],expected=canonicalStructuralTargets(p,active as StructuralObstacle[]),version2=policy?.id==="structural-edge-passive-v2",version3=policy?.id==="structural-edge-passive-v3";
     const targetSequence=(version2&&p.targets.length===1||version3&&p.targets.length>=1&&p.targets.length<=3&&p.targets.length===expected.length&&p.targets.every((t,i)=>t.price===expected[i]?.price&&t.anchorTs===expected[i]?.anchorTs&&t.knownAt===expected[i]?.knownAt&&t.basis===expected[i]?.basis))&&(version2&&report.setupPolicyVersion==="source-limits-v2"||version3&&["source-limits-v3","source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??""));
     if(!z||!policy||!source||!report.alternatePlanReason||!report.discretionaryPlan||p.side===report.discretionaryPlan.side||p.version!=="discretionary-plan-v8"||p.family!=="level_retest"||policy.mode!=="passive_limit"||policy.entryRegion!=="source_edge"||policy.sourceBoundary!==edge||(edge===null||!near(z.entry.lower,edge)||!near(z.entry.upper,edge))||z.entry.sourceLower!==source.lower||z.entry.sourceUpper!==source.upper||(edge===null||!near(p.entry,edge))||p.entryBasis.kind!=="structure_zone"||p.entryBasis.price!==sourcePrice||p.entryBasis.timeframe!==report.snapshot.timeframe||p.entryBasis.knownAt!==source.knownAt||p.entryBasis.knownAt>cutoff||!ref||ref.close!==p.reference.price||candleCloseTime(ref.ts,p.reference.timeframe)!==p.reference.completedAt||p.reference.completedAt>cutoff||p.stopBasis.price!==(p.side==="long"?source.lower:source.upper)||!fixedProtection||p.stopBasis.timeframe!==report.snapshot.timeframe||p.stopBasis.anchorTs!==source.startTs||p.stopBasis.knownAt!==source.knownAt||p.stopBasis.knownAt>cutoff||p.stopBasis.anchorTs>p.stopBasis.knownAt||!sameSources||p.targets.some(t=>sign*(t.price-p.entry)<=0)||policy.family!==p.family||policy.eventTimeframe!==p.reference.timeframe||policy.eventKnownAt>cutoff||policy.eventAfter>cutoff||policy.targetAllocations.length!==p.targets.length||z.targets.length!==p.targets.length||!targetSequence||!first||target.price!==first.price||target.anchorTs!==first.anchorTs||target.knownAt!==first.knownAt||target.basis!==first.basis)ctx.addIssue({code:"custom",message:"Alternate plans must retain an opposite-side source edge, fixed invalidation and canonical ordered structural objectives"});

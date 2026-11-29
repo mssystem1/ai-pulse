@@ -1,7 +1,7 @@
 import {globalSetupAdmission} from "@pulse/domain";
 import type {GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 import {applyGlobalStrategyMix,globalStrategyMixObjectives} from "./globalStrategyMix.js";
-import {candleCloseTime,candleLevelTouchedAfter,type GlobalReport} from "@pulse/schemas";
+import {candleCloseTime,candleLevelTouchedAfter,globalPrimaryTargetFirstContact,globalCanonicalStructuralTargets,globalPrimaryStructuralObstacles,type GlobalReport} from "@pulse/schemas";
 import {globalTwoSidedStructureChoices,selectGlobalSetupContext} from "./globalSetupContext.js";
 import {applyGlobalPriceZones} from "./globalPriceZones.js";
 import {globalEntryStudyObstacles,globalRouteObstacles} from "./globalRouteObstacles.js";
@@ -133,38 +133,15 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   if(family==="level_retest"&&(entryBasis.kind==="structure_zone"||entryReaction)&&!evidence){
     const source=entryBasis.kind==="structure_zone"?report.horizonContext!.zones.find(z=>z.role===(side==="long"?"support":"resistance")&&(side==="long"?z.upper:z.lower)===entry):undefined;
     const edge=source?(side==="long"?source.lower:source.upper):entry;
-    const first=globalRouteObstacles(report,side).filter(a=>a.timeframe===primaryTimeframe&&sign*(a.price-edge)>tick).sort((a,b)=>sign*(a.price-b.price))[0];
-    if(!first)return;
-    if(first){
-      const pivot=report.indicators.pivots.find(a=>a.ts===first.anchorTs&&a.price===first.price&&a.kind===(side==="long"?"high":"low")&&a.confirmedAt!==null&&candleCloseTime(a.confirmedAt,primaryTimeframe)===first.knownAt);
-      const structural=[...globalRouteObstacles(report,side)]
-        .filter(a=>a.timeframe===primaryTimeframe&&sign*(a.price-edge)>tick)
-        .sort((a,b)=>sign*(a.price-b.price))
-        .map(a=>({...a,basis:report.horizonContext?.zones.some(z=>z.startTs===a.anchorTs&&z.knownAt===a.knownAt&&(z.lower===a.price||z.upper===a.price))?"structure_zone" as const:"confirmed_swing" as const}));
-      const distinct:typeof targets=[],targetBands:Array<{lower:number;upper:number}>=[];
-      for(const obstacle of structural){
-        const sourceZone=obstacle.basis==="structure_zone"?report.horizonContext?.zones.find(z=>z.startTs===obstacle.anchorTs&&z.knownAt===obstacle.knownAt&&(z.lower===obstacle.price||z.upper===obstacle.price)):undefined;
-        const duplicates=distinct.some(t=>{
-          if(t.price===obstacle.price)return true;
-          const priorZone=report.horizonContext?.zones.find(z=>z.startTs===t.anchorTs&&z.knownAt===t.knownAt&&(z.lower===t.price||z.upper===t.price));
-          return !!sourceZone&&!!priorZone&&sourceZone.lower<=priorZone.upper&&sourceZone.upper>=priorZone.lower;
-        });
-        if(duplicates)continue;
-        const targetZone=report.horizonContext?.zones.find(z=>z.role===(side==="long"?"resistance":"support")&&z.startTs===obstacle.anchorTs&&z.knownAt===obstacle.knownAt&&(side==="long"?z.lower:z.upper)===obstacle.price);
-        const candle=report.candles.find(c=>c.ts===obstacle.anchorTs);
-        let targetBand=targetZone?{lower:targetZone.lower,upper:targetZone.upper}:candle?(side==="long"?{lower:Math.max(candle.open,candle.close),upper:candle.high}:{lower:candle.low,upper:Math.min(candle.open,candle.close)}):{lower:obstacle.price,upper:obstacle.price};
-        if(candle&&(side==="long"?targetBand.lower<=entryBasis.price:targetBand.upper>=entryBasis.price))targetBand={lower:obstacle.price,upper:obstacle.price};
-        if(targetBands.some(b=>targetBand.lower<=b.upper&&targetBand.upper>=b.lower))continue;
-        distinct.push(obstacle);targetBands.push(targetBand);
-        if(distinct.length===3)break;
-      }
-      if(distinct.length)distinct[0]={...distinct[0],basis:pivot?"confirmed_swing":"structure_zone"};
-      targets.splice(0,targets.length,...distinct);
-    }
+    const structural=globalPrimaryStructuralObstacles(side,edge,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe);
+    if(!structural.length)return;
+    const distinct=globalCanonicalStructuralTargets(side,entryBasis.price,structural,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe);
+    targets.splice(0,targets.length,...distinct.map(t=>({...t,timeframe:primaryTimeframe})));
   }
   if(!targets.length)return;
   if(entryReaction&&study){
-    const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&sign*(targets[0].price-a.price)>tick).sort((a,b)=>sign*(a.price-b.price))[0];
+    const primaryContact=globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones);
+    const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&sign*(primaryContact-a.price)>tick).sort((a,b)=>sign*(a.price-b.price))[0];
     if(first){
       targets.splice(0,targets.length,first,...targets.slice(0,2));
     }
@@ -213,7 +190,9 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
       }
       if(report.strategyMix){delete report.strategyMix.selectedVariant;report.strategyMix.primary={family:preferred.family,side:preferred.side,variant:"core",reason:latestBreak?"A surviving completed execution-frame structure break selects the execution direction separately from the slower primary trend. Entry and fixed protection are chosen before payoff.":"Newest surviving completed execution-frame reaction in the selected market direction. Entry and fixed protection are chosen before measuring payoff; objectives retain the primary horizon."};}
     }
-    const opposing=candidates.find(c=>c.side!==selectedSide);
+    // A requested break direction may have no constructible primary target.
+    // Its failure leaves the core selected; alternatives oppose that actual plan.
+    const opposing=candidates.find(c=>c.side!==report.discretionaryPlan!.side);
     if(opposing){report.alternatePlan=opposing;report.alternatePlanReason="Opposing completed execution-frame reaction, priced and assessed independently. It is an alternative if its own limit trades, not a second simultaneous recommendation.";}
   }
 }
