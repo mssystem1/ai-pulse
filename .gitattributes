@@ -26,3 +26,12 @@ scripts/templates/global-xo-publications.html text eol=lf
 
 # Redis's Linux startup command must retain LF when generated on Windows.
 scripts/railway-redis-start.sh text eol=lf
+
+# The daily BTC research registration hashes these exact source files.
+scripts/btc-daily-continuation-spec.json text eol=lf
+scripts/compare-btc-daily-continuation.mjs text eol=lf
+scripts/btc-setup-execution.mjs text eol=lf
+scripts/btc-setup-history-account.mjs text eol=lf
+scripts/btc-setup-history-data.mjs text eol=lf
+scripts/btc-setup-history-ledger.mjs text eol=lf
+docs/evidence/btc-november-walkthrough-2026-11-29/walkthrough-spec.json text eol=lf

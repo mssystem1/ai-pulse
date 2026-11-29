@@ -1,0 +1,86 @@
+{
+  "scope": "Post-run source coverage diagnostic. No new entry or outcome simulation.",
+  "archiveSha256": "ce64f96f0d17d6b0c085fd66d135033a01157e884724133910fc0942392065f7",
+  "records": [
+    {
+      "period": "development",
+      "publishedAt": 1763107200000,
+      "entry": 98000.9,
+      "publicationClose": 97154.4,
+      "olderDailyLow": 97924,
+      "olderDailyOpen": 1736121600000,
+      "olderDailyLowKnownAt": 1736208000000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "development",
+      "publishedAt": 1763668800000,
+      "entry": 88611.7,
+      "publicationClose": 86922.8,
+      "olderDailyLow": 87838,
+      "olderDailyOpen": 1741219200000,
+      "olderDailyLowKnownAt": 1741305600000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "development",
+      "publishedAt": 1763697600000,
+      "entry": 86100,
+      "publicationClose": 85831.5,
+      "olderDailyLow": 86050,
+      "olderDailyOpen": 1740441600000,
+      "olderDailyLowKnownAt": 1740528000000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "development",
+      "publishedAt": 1769745600000,
+      "entry": 83371,
+      "publicationClose": 82681.2,
+      "olderDailyLow": 83170.6,
+      "olderDailyOpen": 1742515200000,
+      "olderDailyLowKnownAt": 1742601600000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "evaluation",
+      "publishedAt": 1779120000000,
+      "entry": 76587.8,
+      "publicationClose": 76416.1,
+      "olderDailyLow": 76494.1,
+      "olderDailyOpen": 1731196800000,
+      "olderDailyLowKnownAt": 1731283200000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "evaluation",
+      "publishedAt": 1780387200000,
+      "entry": 70688,
+      "publicationClose": 70123.1,
+      "olderDailyLow": 70644.5,
+      "olderDailyOpen": 1772668800000,
+      "olderDailyLowKnownAt": 1772755200000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "evaluation",
+      "publishedAt": 1780531200000,
+      "entry": 65450,
+      "publicationClose": 64146.3,
+      "olderDailyLow": 65440,
+      "olderDailyOpen": 1727568000000,
+      "olderDailyLowKnownAt": 1727654400000,
+      "alreadyPassedAtClose": true
+    },
+    {
+      "period": "evaluation",
+      "publishedAt": 1780675200000,
+      "entry": 61128.1,
+      "publicationClose": 60430.7,
+      "olderDailyLow": 61120.2,
+      "olderDailyOpen": 1715644800000,
+      "olderDailyLowKnownAt": 1715731200000,
+      "alreadyPassedAtClose": true
+    }
+  ]
+}

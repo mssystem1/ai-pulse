@@ -1,0 +1,484 @@
+{
+  "diagnostics": [
+    {
+      "family": "breakdown",
+      "reason": "no_nearby_daily_objective",
+      "publishedAt": 1763107200000,
+      "pivot": {
+        "side": "low",
+        "price": 98000.9,
+        "ts": 1763064000000,
+        "knownAt": 1763092800000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 101375,
+        "ts": 1762646400000,
+        "knownAt": 1762819200000
+      },
+      "lastDailyClose": 99688.7,
+      "weeklyOpen": 1762128000000,
+      "previousClose": 99149.4,
+      "signal": {
+        "ts": 1763092800000,
+        "open": 99149.5,
+        "high": 99187.9,
+        "low": 95925.8,
+        "close": 97154.4,
+        "volume": 3807.4827185,
+        "confirmed": true
+      },
+      "atr": 1935.228571428568,
+      "entry": 98000.9,
+      "stop": 99575,
+      "targets": [],
+      "weightedR": 0
+    },
+    {
+      "family": "breakdown",
+      "reason": "weighted_payoff_below_1R",
+      "publishedAt": 1763568000000,
+      "pivot": {
+        "side": "low",
+        "price": 90030.8,
+        "ts": 1763524800000,
+        "knownAt": 1763553600000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 94000.1,
+        "ts": 1763078400000,
+        "knownAt": 1763251200000
+      },
+      "lastDailyClose": 92967.1,
+      "weeklyOpen": 1762732800000,
+      "previousClose": 91403,
+      "signal": {
+        "ts": 1763553600000,
+        "open": 91403.1,
+        "high": 92387.6,
+        "low": 89875,
+        "close": 89951.1,
+        "volume": 1783.49893337,
+        "confirmed": true
+      },
+      "atr": 1676.4571428571423,
+      "entry": 90030.8,
+      "stop": 92722.9,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 89281.8,
+          "allocation": 1,
+          "sourceAt": 1763510400000
+        }
+      ],
+      "weightedR": 0.27822146279855964
+    },
+    {
+      "family": "rejection",
+      "reason": "eligible",
+      "publishedAt": 1763640000000,
+      "pivot": {
+        "side": "high",
+        "price": 92387.6,
+        "ts": 1763553600000,
+        "knownAt": 1763582400000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 94000.1,
+        "ts": 1763078400000,
+        "knownAt": 1763251200000
+      },
+      "lastDailyClose": 91561.1,
+      "weeklyOpen": 1762732800000,
+      "previousClose": 92323,
+      "signal": {
+        "ts": 1763625600000,
+        "open": 92323,
+        "high": 92408.6,
+        "low": 91435,
+        "close": 91937.1,
+        "volume": 1013.7273684299998,
+        "confirmed": true
+      },
+      "atr": 1591.9142857142858,
+      "entry": 92387.6,
+      "stop": 93183.6,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 91313.7,
+          "allocation": 0.5,
+          "sourceAt": 1763424000000
+        },
+        {
+          "id": "tp2",
+          "price": 89281.8,
+          "allocation": 0.5,
+          "sourceAt": 1763510400000
+        }
+      ],
+      "weightedR": 2.6254396984924697
+    },
+    {
+      "family": "breakdown",
+      "reason": "no_nearby_daily_objective",
+      "publishedAt": 1763668800000,
+      "pivot": {
+        "side": "low",
+        "price": 88611.7,
+        "ts": 1763582400000,
+        "knownAt": 1763611200000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 94000.1,
+        "ts": 1763078400000,
+        "knownAt": 1763251200000
+      },
+      "lastDailyClose": 91561.1,
+      "weeklyOpen": 1762732800000,
+      "previousClose": 89862.5,
+      "signal": {
+        "ts": 1763654400000,
+        "open": 89862.5,
+        "high": 89909.7,
+        "low": 86100,
+        "close": 86922.8,
+        "volume": 6155.548285849999,
+        "confirmed": true
+      },
+      "atr": 1868.5642857142864,
+      "entry": 88611.7,
+      "stop": 90283.5,
+      "targets": [],
+      "weightedR": 0
+    },
+    {
+      "family": "breakdown",
+      "reason": "no_nearby_daily_objective",
+      "publishedAt": 1763697600000,
+      "pivot": {
+        "side": "low",
+        "price": 86100,
+        "ts": 1763654400000,
+        "knownAt": 1763683200000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 94000.1,
+        "ts": 1763078400000,
+        "knownAt": 1763251200000
+      },
+      "lastDailyClose": 86636.1,
+      "weeklyOpen": 1762732800000,
+      "previousClose": 86636.1,
+      "signal": {
+        "ts": 1763683200000,
+        "open": 86638,
+        "high": 87504.5,
+        "low": 85349.1,
+        "close": 85831.5,
+        "volume": 2171.55266208,
+        "confirmed": true
+      },
+      "atr": 1921.3285714285719,
+      "entry": 86100,
+      "stop": 87888.8,
+      "targets": [],
+      "weightedR": 0
+    },
+    {
+      "family": "rejection",
+      "reason": "eligible",
+      "publishedAt": 1763784000000,
+      "pivot": {
+        "side": "high",
+        "price": 85569.8,
+        "ts": 1763740800000,
+        "knownAt": 1763769600000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 94000.1,
+        "ts": 1763078400000,
+        "knownAt": 1763251200000
+      },
+      "lastDailyClose": 85135,
+      "weeklyOpen": 1762732800000,
+      "previousClose": 85135,
+      "signal": {
+        "ts": 1763769600000,
+        "open": 85135,
+        "high": 85618.8,
+        "low": 84214.6,
+        "close": 84449.9,
+        "volume": 1025.86180197,
+        "confirmed": true
+      },
+      "atr": 2656.128571428572,
+      "entry": 85569.8,
+      "stop": 86897.9,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 80636.3,
+          "allocation": 1,
+          "sourceAt": 1763769600000
+        }
+      ],
+      "weightedR": 3.7147052179805984
+    },
+    {
+      "family": "breakdown",
+      "reason": "no_nearby_daily_objective",
+      "publishedAt": 1769745600000,
+      "pivot": {
+        "side": "low",
+        "price": 83371,
+        "ts": 1769702400000,
+        "knownAt": 1769731200000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 86090,
+        "ts": 1769299200000,
+        "knownAt": 1769472000000
+      },
+      "lastDailyClose": 84654.7,
+      "weeklyOpen": 1768780800000,
+      "previousClose": 84654.7,
+      "signal": {
+        "ts": 1769731200000,
+        "open": 84654.7,
+        "high": 84735.7,
+        "low": 81010,
+        "close": 82681.2,
+        "volume": 3743.95824017,
+        "confirmed": true
+      },
+      "atr": 1524.2428571428588,
+      "entry": 83371,
+      "stop": 85040.6,
+      "targets": [],
+      "weightedR": 0
+    },
+    {
+      "family": "breakdown",
+      "reason": "weighted_payoff_below_1R",
+      "publishedAt": 1769875200000,
+      "pivot": {
+        "side": "low",
+        "price": 81888.9,
+        "ts": 1769788800000,
+        "knownAt": 1769817600000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 86090,
+        "ts": 1769299200000,
+        "knownAt": 1769472000000
+      },
+      "lastDailyClose": 84253.2,
+      "weeklyOpen": 1768780800000,
+      "previousClose": 83024.8,
+      "signal": {
+        "ts": 1769860800000,
+        "open": 83024.9,
+        "high": 83150,
+        "low": 80831.6,
+        "close": 81302,
+        "volume": 2224.3814115,
+        "confirmed": true
+      },
+      "atr": 1680.2071428571414,
+      "entry": 81888.9,
+      "stop": 83486.1,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 81010,
+          "allocation": 1,
+          "sourceAt": 1769817600000
+        }
+      ],
+      "weightedR": 0.5502754820936563
+    },
+    {
+      "family": "breakdown",
+      "reason": "eligible",
+      "publishedAt": 1769961600000,
+      "pivot": {
+        "side": "low",
+        "price": 77967.6,
+        "ts": 1769918400000,
+        "knownAt": 1769947200000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 86090,
+        "ts": 1769299200000,
+        "knownAt": 1769472000000
+      },
+      "lastDailyClose": 78738.9,
+      "weeklyOpen": 1768780800000,
+      "previousClose": 78754.8,
+      "signal": {
+        "ts": 1769947200000,
+        "open": 78754.9,
+        "high": 78774.7,
+        "low": 76780,
+        "close": 77600.9,
+        "volume": 1859.38516811,
+        "confirmed": true
+      },
+      "atr": 1776.421428571426,
+      "entry": 77967.6,
+      "stop": 79130,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 75678,
+          "allocation": 1,
+          "sourceAt": 1769904000000
+        }
+      ],
+      "weightedR": 1.9697178251892784
+    },
+    {
+      "family": "breakdown",
+      "reason": "first_objective_already_consumed",
+      "publishedAt": 1770264000000,
+      "pivot": {
+        "side": "low",
+        "price": 72917.8,
+        "ts": 1770134400000,
+        "knownAt": 1770163200000
+      },
+      "dailyLow": {
+        "side": "low",
+        "price": 75678,
+        "ts": 1769817600000,
+        "knownAt": 1769990400000
+      },
+      "lastDailyClose": 73168.1,
+      "weeklyOpen": 1769385600000,
+      "previousClose": 73168.1,
+      "signal": {
+        "ts": 1770249600000,
+        "open": 73166,
+        "high": 73333,
+        "low": 71150.4,
+        "close": 71226,
+        "volume": 2556.4074416099993,
+        "confirmed": true
+      },
+      "atr": 1861.9357142857148,
+      "entry": 72917.8,
+      "stop": 73848.8,
+      "targets": [
+        {
+          "id": "tp1",
+          "price": 71877.5,
+          "allocation": 1,
+          "sourceAt": 1770249600000
+        }
+      ],
+      "weightedR": 1.1174006444683167
+    }
+  ],
+  "bearish4HOpens": [
+    1763078400000,
+    1763092800000,
+    1763107200000,
+    1763121600000,
+    1763136000000,
+    1763150400000,
+    1763164800000,
+    1763179200000,
+    1763193600000,
+    1763208000000,
+    1763222400000,
+    1763236800000,
+    1763424000000,
+    1763438400000,
+    1763452800000,
+    1763467200000,
+    1763481600000,
+    1763496000000,
+    1763510400000,
+    1763524800000,
+    1763539200000,
+    1763553600000,
+    1763568000000,
+    1763582400000,
+    1763596800000,
+    1763611200000,
+    1763625600000,
+    1763640000000,
+    1763654400000,
+    1763668800000,
+    1763683200000,
+    1763697600000,
+    1763712000000,
+    1763726400000,
+    1763740800000,
+    1763755200000,
+    1763769600000,
+    1763784000000,
+    1763798400000,
+    1763812800000,
+    1763827200000,
+    1763841600000,
+    1766534400000,
+    1766548800000,
+    1766563200000,
+    1766577600000,
+    1766592000000,
+    1766606400000,
+    1769385600000,
+    1769400000000,
+    1769414400000,
+    1769428800000,
+    1769443200000,
+    1769457600000,
+    1769731200000,
+    1769745600000,
+    1769760000000,
+    1769774400000,
+    1769788800000,
+    1769803200000,
+    1769817600000,
+    1769832000000,
+    1769846400000,
+    1769860800000,
+    1769875200000,
+    1769889600000,
+    1769904000000,
+    1769918400000,
+    1769932800000,
+    1769947200000,
+    1769961600000,
+    1769976000000,
+    1770249600000,
+    1770264000000,
+    1770278400000,
+    1770292800000,
+    1770307200000,
+    1770321600000,
+    1770336000000,
+    1770350400000,
+    1770364800000,
+    1770379200000,
+    1770393600000,
+    1770408000000,
+    1770422400000,
+    1770436800000,
+    1770451200000,
+    1770465600000,
+    1770480000000,
+    1770494400000
+  ]
+}

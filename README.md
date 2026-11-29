@@ -39,6 +39,28 @@ The public landing introduces Global Market, Prediction Market, Risk Guard, Trad
 
 Terminal has eight workspace destinations: **Trading Terminal**, **Market tools**, **Market Radar**, **Create indicator**, **Indicator Market**, **My indicators**, **My open positions**, and **Alerts & Activity**. Desktop uses a sidebar and narrow screens use the compact workspace picker. One market/timeframe carries between sections; the PULSE header and top tabs remain intact. Its chart keeps the existing Pro renderer and applies installed calculations in indicator panes with their own scale. Market tools provide source-labelled value, executed flow, footprint, derivative positioning and book evidence. Market Radar evaluates ordered reclaim/acceptance/failure sequences using a registered X Layer Tapeout component. Follow setup monitors an eligible saved plan under its existing strategy admission policy; it cannot revive expired, invalidated or completed opportunities. Measurements, detections, setup eligibility and actual executions remain separate.
 
+#### Reading daily and weekly setups
+
+The **primary timeframe** sets the setup horizon, the **context timeframe** supplies the broader structure, and the **entry timeframe** supplies the completed candles used for entry. Check the order type, entry, fixed stop, deadline and TP allocations on the specific ticket. A passive limit describes a price at which an order could rest. A confirmed retest requires its stated event first. Up to three distinct sourced targets can be shown, and a partial TP1 can be below 1R.
+
+```mermaid
+flowchart LR
+    W[Weekly context] --> D[Daily setup]
+    D --> H[4H entry evidence]
+    M[Monthly context] --> S[Weekly setup]
+    S --> E[Daily entry evidence]
+    H --> T[Entry, stop, targets and deadline]
+    E --> T
+```
+
+In the 17 November 2026 BTC-USDT case, price crossed the research limit at 63,910, then traded the 64,479.70 stop about 67 minutes later. Both target levels traded on later days. The example shows why a closer entry can still lose and why the order of events matters. [Full November walkthrough](docs/evidence/btc-november-walkthrough-2026-11-29/index.html)
+
+![Completed OKX BTC-USDT four-hour candles showing the entry, fixed stop, targets and the 20:00 UTC decision boundary](apps/web/public/terminal-guide/btc-november-4h.png)
+
+![Public trade sequence showing the entry crossed, then the stop, and then both target levels](apps/web/public/terminal-guide/btc-november-events.png)
+
+The two tested replacement rules were rejected for production because the historical samples were too sparse. The breakdown retest produced one qualifying order and the resistance rejection produced four. Setup quality remains an open issue. [Historical comparison and corrected fee sensitivity](docs/evidence/btc-daily-continuation-comparison/index.html) · [In-app Terminal guide](https://app.ai-pulse.tech/docs#docs-trading-terminal)
+
 Access is feature-gated by **`FEATURE_TRADING_TERMINAL=1`**. This is distinct from the older `FEATURE_TERMINAL_TRADING` execution flag. Standalone Terminal pass defaults are **24h 1.50**, **7d 10.50**, and **30d 45.00 USDT/USDC**, independently adjustable with `PRICE_TERMINAL_PASS_24H`, `PRICE_TERMINAL_PASS_7D` and `PRICE_TERMINAL_PASS_30D`. The browser/main page read the server catalog; checkout binds the reviewed price before signing. Terminal passes do not grant Autopilot access or include a Global report. Supported payment networks and configured capacity limits are disclosed by the catalog.
 
 Private state uses wallet-signature authentication and durable owner-scoped storage. Paid access can be recovered without a second charge. Manual position fills and recorded protection remain user-reported; chart touches never create verified fills. Telegram notifications require an existing linked owner chat and explicit event opt-in. Background monitoring uses the authenticated worker/tick path and stops when access expires; this does not close trades or cancel exchange protection. Journal/history remain readable within the configured retention period.
@@ -79,7 +101,7 @@ Terminal and Portfolio show remaining paid access with a live server-anchored co
 
 The [Terminal usability and data audit](docs/TRADING_TERMINAL_USER_ISSUE_AUDIT_2026-11-05.md) covers the ten reported defects: full-width docs in every appearance, simpler entry-size recording, the wallet-linked bot workflow, actionable activity, visual native market tools, explained Radar stages, one current ticker across timeframes, correctly scoped volume profiles, visible enabled studies, and eight named crypto markets. A recent execution profile is labelled with its real duration and trade count; it is not a full daily, weekly or cycle profile. Current quotes and completed-candle closes have separate labels and clocks. Radar imports verified Tapeout logic and evaluates candle events locally; its completion is a review event, not an order or a profitability claim.
 
-Radar alerts now retain the triggering candle, rule, stage, next step and exact workspace link. Shared source outages are grouped without discarding individual activity. Setup admission blocks insufficient nearest-obstacle reward even after price confirmation, and crossing TP1 cannot turn a farther target into the same opportunity's new first exit. Trading Rules and Execution Lab were rejected proposals. Indicator Market is the approved new direction; its actual supported scope and remaining integration milestones are documented separately.
+Radar alerts now retain the triggering candle, rule, stage, next step and exact workspace link. Shared source outages are grouped without discarding individual activity. Setup admission checks the nearest opposing level and the weighted reward across planned exits. A saved ticket retains its original targets and allocations. Trading Rules and Execution Lab were rejected proposals. Indicator Market is the approved new direction; its actual supported scope and remaining integration milestones are documented separately.
 
 The [6 November validation record](docs/TRADING_TERMINAL_VALIDATION_2026-11-06.md) covers the seven follow-up issues, complete historical session/heatmap evidence, the fresh five-timeframe audit and exact test boundaries.
 

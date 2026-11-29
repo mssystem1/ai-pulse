@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC daily continuation comparison</title>
+<style>
+  :root {color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}
+  body {margin:auto;max-width:70rem;padding:clamp(1rem,4vw,3rem)}
+  h1,h2 {line-height:1.2} h2 {margin-top:2rem} p {max-width:78ch}
+  .scroll {overflow-x:auto} table {width:100%;min-width:39rem;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td {padding:.6rem;border-bottom:1px solid GrayText;vertical-align:top} a {text-underline-offset:.18em}
+</style>
+</head>
+<body>
+<h1>BTC daily continuation comparison</h1>
+<p><strong>Both setups are too sparse to replace the planner.</strong> The fresh breakdown rules admitted just one ticket across the two periods. The resistance rejection rules admitted four, with two gains and two losses after modeled costs. Issue 1 remains open.</p>
+<p>This comparison follows the <a href="../btc-november-walkthrough-2026-11-29/index.html">November breakdown walkthrough</a>. It uses OKX BTC-USDT spot history and two previously reviewed periods. The first runs from 20 October 2025 to 1 April 2026, and the second from 1 May to 20 October 2026. Endpoints are exclusive and all dates are UTC.</p>
+
+<h2>Matched results</h2>
+<p>The archived planner row includes only its selected daily shorts at times with the same weekly and daily bearish context. The archived tickets keep their original expiry and invalidation. The two new candidates use their registered 24-hour order lifecycle. All three use the same candle source, cost assumptions and one-position accounting. The opportunities are matched by time and context, with different order generation rules.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Historical replay results">
+<table>
+<thead><tr><th>Period</th><th>Setup</th><th>Orders / entries / resolved</th><th>Stops before TP1</th><th>Mean net R</th><th>Marked return</th><th>Closing drawdown</th></tr></thead>
+<tbody>
+  <tr><td>First</td><td>Archived planner</td><td>10 / 7 / 5</td><td>3</td><td>−0.81R</td><td>−2.05% to −1.90%</td><td>2.66%–2.80%</td></tr>
+  <tr><td>First</td><td>Breakdown retest</td><td>1 / 1 / 1</td><td>0</td><td>+1.84R</td><td>+1.37%</td><td>0.90%</td></tr>
+  <tr><td>First</td><td>Resistance rejection</td><td>2 / 2 / 2</td><td>1</td><td>+0.63R</td><td>+0.14%</td><td>0.89%</td></tr>
+  <tr><td>Later</td><td>Archived planner</td><td>10 / 8 / 7</td><td>3</td><td>−0.18R</td><td>−0.71% to −0.50%</td><td>1.18%–1.39%</td></tr>
+  <tr><td>Later</td><td>Breakdown retest</td><td>0 / 0 / 0</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+  <tr><td>Later</td><td>Resistance rejection</td><td>2 / 2 / 2</td><td>0</td><td>+1.06R</td><td>+0.63%</td><td>0.61%</td></tr>
+</tbody>
+</table>
+</div>
+<p>These results use price touches, 10 basis points per side and 2 basis points of adverse stop slippage. Return ranges show the two fixed high-first and low-first OHLC paths. Ambiguous whole positions are excluded from mean net R but may affect a path’s marked equity. The separate fill sensitivity requires price to pass the limit by more than 2 basis points. It left the five candidate outcomes unchanged. Spot-derived shorts omit borrowing and funding. Account risk targets 1% of equity at the quoted stop with a 50% notional cap.</p>
+<p><strong>Correction to the stricter-fill comparison.</strong> The original strict-through baseline used zero fees, while the candidates used 10 basis points per side. With common fees the strict baseline averages are −0.42R in the first period and −0.18R in the later period. The main price-touch results above already used common fees. The correction preserves every baseline entry, exit price and quantity. <a href="strict-baseline-common-fees.json">Corrected strict-fill results</a> · <a href="strict-baseline-common-fees.json.gz">Corrected ledgers</a></p>
+
+<h2>Where the setups lost coverage</h2>
+<p>Only 156 four-hour bars qualified for the shared bearish context. Of the 13 fresh breakdown signals, eight had no lower objective in the recent seven-day history, three fell below 1R weighted gross payoff, and one had already traded through TP1 at publication. One was admitted. The archived planner published 55 matched tickets, of which 20 entered its one-position ledger. The difference starts at setup admission, before fill behavior.</p>
+<p>I checked the eight missing-objective cases against all older daily lows available at the signal. In all eight, the nearest older low below the proposed entry was already above the signal close. Expanding the date range alone would restore a level the break had already passed. That is a source diagnostic after the fixed run. No additional entries or results are counted from it.</p>
+<p>The resistance reaction produced two profitable trades, one stop before TP1, and one partial TP1 followed by a losing residual stop. Four trades provide too little evidence of trade availability or after-cost reliability.</p>
+
+<h2>Every admitted candidate</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="All admitted candidates">
+<table>
+<thead><tr><th>Publication in UTC</th><th>Setup</th><th>Limit / hard SL</th><th>Targets</th><th>Outcome</th></tr></thead>
+<tbody>
+  <tr><td>20 Nov 2025, 12:00</td><td>Rejection</td><td>92,387.60 / 93,183.60</td><td>91,313.70 / 89,281.80</td><td>Both targets, +2.40R</td></tr>
+  <tr><td>22 Nov 2025, 04:00</td><td>Rejection</td><td>85,569.80 / 86,897.90</td><td>80,636.30</td><td>Stop, −1.14R</td></tr>
+  <tr><td>1 Feb 2026, 16:00</td><td>Breakdown</td><td>77,967.60 / 79,130.00</td><td>75,678.00</td><td>TP1, +1.84R</td></tr>
+  <tr><td>29 May 2026, 16:00</td><td>Rejection</td><td>73,932.00 / 74,387.80</td><td>72,584.10</td><td>TP1, +2.64R</td></tr>
+  <tr><td>16 Sep 2026, 20:00</td><td>Rejection</td><td>76,300.90 / 76,836.70</td><td>76,001.00 / 74,955.50</td><td>TP1 then stop, −0.52R</td></tr>
+</tbody>
+</table>
+</div>
+<p>This experiment tests bearish daily context with 4H execution. A separate weekly swing plan needs separate evidence. The November walkthrough used a specific known incident. The present rules formalize the same two setup families, with explicit causal references and the stated ATR protection method.</p>
+
+<h2>Evidence and verification</h2>
+<p>Seventy existing execution and accounting checks passed, plus three targeted cases for target-before-entry cancellation and uncertain ordering. An independent arithmetic check reconciled all 12 ledger summaries, entry times, quantities, net results and registered hashes.</p>
+<p><a href="registration.json">Frozen input hashes</a> · <a href="summary.json">Results and assumptions</a> · <a href="ledgers.json.gz">All order ledgers</a> · <a href="development-signals.json">First period decisions</a> · <a href="evaluation-signals.json">Later period decisions</a> · <a href="older-objective-diagnostic.json">Older objective diagnostic</a> · <a href="../../../scripts/compare-btc-daily-continuation.mjs">Replay code</a> · <a href="https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-candlesticks-history">OKX candle history documentation</a></p>
+</body>
+</html>

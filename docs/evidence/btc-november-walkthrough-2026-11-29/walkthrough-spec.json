@@ -1,0 +1,29 @@
+{
+  "scope": "Retrospective OKX BTC-USDT spot walkthrough of one bearish daily continuation idea. Account and execution assumptions are illustrative. The November incident and its earlier audit were already known.",
+  "sourceCutoff": "2026-11-17T08:00:00Z",
+  "comparisonAt": "2026-11-17T09:34:04.033Z",
+  "weeklyContext": "The most recently completed week has a lower high and a lower low than the preceding week. At each decision use only UTC weeks already closed.",
+  "early": {
+    "at": "2026-11-13T00:00:00Z",
+    "context": "The daily close breaks the November 10 confirmed daily swing low. The November 12 12:00 UTC four-hour bar was the first close below that level following a close above it.",
+    "entry": 72727.3,
+    "stop": 73150.1,
+    "targets": [{"price": 71111.2, "fraction": 1, "reference": "Low of the completed November 12 daily breakdown candle"}],
+    "expiresAt": "2026-11-14T00:00:00Z"
+  },
+  "continuation": {
+    "firstDecisionAt": "2026-11-17T09:34:04.033Z",
+    "scanEndsAt": "2026-11-19T00:00:00Z",
+    "trigger": "First completed UTC 4H candle with close strictly below 63910 after a previous close at or above 63910. Entry is available only after that close. Use this first break only.",
+    "entry": 63910,
+    "boundarySource": "November 16 12:00 UTC OKX 4H candle low, confirmed by the next candle closing at 20:00 UTC",
+    "stop": "Trigger candle high plus 0.1 USDT",
+    "targets": [{"price": 63315, "fraction": 0.5, "reference": "November 14 daily low"}, {"price": 62000, "fraction": 0.5, "reference": "November 15 daily swing low"}],
+    "grossAdmission": "Require entry to be a resting sell limit, close above TP1, and weighted gross payoff at least 1R. No third objective is assigned for this ticket.",
+    "alternate": "A completed 4H close above 65687 cancels the bearish premise. Reassess the reclaim as a separate long candidate, with its own entry and risk evidence.",
+    "alternateBoundary": 65687,
+    "entryLifetimeHours": 24
+  },
+  "lifecycle": "Use only post-publication events. Cancel an unfilled limit when TP1 trades first, at its deadline, or when a completed 4H close strictly above the entry follows publication. A filled position keeps the hard stop. A public trade strictly beyond a limit is logged as penetration, which cannot resolve queue position or a user's fill.",
+  "riskSensitivity": {"feeBpsPerSide": 10, "adverseStopSlippageBps": 2, "scope": "Report all-in stop distance and target economics per unit. Spot marks for short scenarios omit borrowing and funding."}
+}

@@ -1,6 +1,6 @@
 import type { Lang } from "./i18n";
 import { TerminalPassPrices } from "./TerminalProductInfo";
-import { TerminalSessionGuideExample, TerminalLiquidityGuideExample, TerminalRadarGuideExample } from "./TradingTerminalGuideExamples";
+import { TerminalSessionGuideExample, TerminalLiquidityGuideExample, TerminalRadarGuideExample, TerminalSetupGuideExample } from "./TradingTerminalGuideExamples";
 
 export function TradingTerminalGuide({ lang = "en" }: { lang?: Lang }) {
   const tr = (en: string, zh: string) => lang === "zh" ? zh : en;
@@ -58,6 +58,7 @@ export function TradingTerminalGuide({ lang = "en" }: { lang?: Lang }) {
     <details><summary>{tr("How Tapeout is used", "Tapeout 如何参与")}</summary><p>{tr("Radar loads verified Tapeout logic from X Layer and applies it to ordered candle events locally. It shows each stage and the next required candle, so one wick or repeated polling cannot complete a multi-step event. Verification details identify the registered component; individual Radar events are not on-chain transactions, and the chain does not verify market prices. Prices and executions come from the stated sources.", "Radar 从 X Layer 加载已验证的 Tapeout 逻辑，在本地处理有序 K 线事件，显示各阶段和下一根所需 K 线。单次影线或重复轮询不能完成多步事件。验证详情标明注册组件；单个事件不是链上交易，区块链也不验证市场价格。价格和成交来自标明的数据源。")}</p></details>
     <h4>{tr("Follow a setup’s original rules", "跟踪计划原始规则")}</h4>
     <p>{tr("Review direction evidence, Entry range, fixed hard stop, targets, entry conditions and expiry. Follow this setup saves that exact version and explains the next condition. A data issue pauses progression until missing observations can be verified. Refreshing cannot revive an expired, invalidated or completed plan.", "审阅方向依据、入场区间、固定止损、目标、入场条件和到期时间。Follow this setup 保存确切版本并说明下一条件。数据问题会暂停进度直至缺失观察得到验证。刷新不能恢复已到期、失效或完成的计划。")}</p>
+    <TerminalSetupGuideExample lang={lang}/>
     <h4>{tr("Record a trade in My positions", "在 My positions 记录交易")}</h4>
     <ol>
       <li>{tr("Choose the market, Spot or Futures, and direction. Enter the price you actually received.", "选择市场、现货或期货及方向，填写实际成交价格。")}</li>

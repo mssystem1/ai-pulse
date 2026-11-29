@@ -1,0 +1,1226 @@
+{
+  "id": "btc-daily-continuation-v1",
+  "spec": {
+    "id": "btc-daily-continuation-v1",
+    "venue": "OKX BTC-USDT spot",
+    "scope": "Bearish daily context and 4H timing. Compare two research setups with matched selected short contracts from the previously archived source-limits research planner. The November example and the archive periods were already studied.",
+    "context": "At the 4H signal open, the last completed UTC week has a strictly lower high and low than the prior week. The latest completed daily close is below the latest confirmed daily swing low. A swing has one strict neighbor on either side and becomes available at the right-hand candle close.",
+    "breakdown": "First completed 4H close below the most recent 4H swing low known at signal open, following a completed close at or above it. Rest a sell limit at that broken low after the signal close.",
+    "resistanceRejection": "First completed 4H test of the most recent confirmed 4H swing high known at signal open. Previous close is below, signal high reaches the level and signal close is below it. Rest a sell limit at the tested level after the signal close. If equally timed with a fresh breakdown, record the rejection as skipped. A pre-signal visit to lower prices does not invalidate a newly observed reaction.",
+    "deduplication": "First event per family per reference swing while the context qualifies. Consumed even if later rejected on geometry or suppressed by a busy ledger.",
+    "levels": "Take up to two distinct nearest lower lows from the last seven daily candles completed by the signal open. Reject if TP1 is at or above signal close. Equal original-position fractions across available objectives. Gross weighted payoff must be at least 1R. No mandatory 1R TP1.",
+    "protection": "Fixed maximum of the signal high plus 0.2 ATR and entry plus 0.5 ATR, rounded up to 0.10 USDT research tick. ATR is the arithmetic average of the last 14 completed 4H true ranges including the signal. Multipliers follow the previous planner's stated protection structure. This spec uses its own explicit ATR calculation.",
+    "workingOrder": "Sell limit after the completed 4H signal. Exclusive 24h entry deadline. Cancel fresh breakdown if a later 4H close is strictly above the broken level before entry. Cancel reaction if a later 4H close is above the signal high before entry. Cancel either if TP1 trades first after publication. Two OHLC traversals preserve same-bar order uncertainty. Positions already entered retain fixed SL and targets through the sample; mark unresolved remains.",
+    "baseline": "Archived selected 1Dutc short contracts published in the same bearish context as defined at the corresponding 4H signal open. Use original frozen prices, quotas, expiry and event policy. Matching is by context and period, not one-to-one order pairing. Baseline may publish outside a new candidate signal.",
+    "windows": [
+      {
+        "period": "development",
+        "start": "2025-10-20T00:00:00Z",
+        "end": "2026-04-01T00:00:00Z"
+      },
+      {
+        "period": "evaluation",
+        "start": "2026-05-01T00:00:00Z",
+        "end": "2026-10-20T00:00:00Z"
+      }
+    ],
+    "costs": [
+      {
+        "id": "10bps-fee-2bps",
+        "feeBps": 10,
+        "slippageBps": 2,
+        "fillConvention": "touch",
+        "throughBps": 2
+      },
+      {
+        "id": "strict-through-2bps",
+        "feeBps": 10,
+        "slippageBps": 2,
+        "fillConvention": "strict_through",
+        "throughBps": 2
+      }
+    ],
+    "account": {
+      "initialEquity": 10000,
+      "riskFraction": 0.01,
+      "notionalCap": 0.5
+    },
+    "qualification": "Review fills, exclusions, early stops, net R, profit factor, marked cash and marked drawdown for each period and fill model. No parameter changes in response to these outcomes. Sparse cases and reviewed history do not qualify production or replace forward evidence. Shorts use spot marks with no funding or borrow modeled."
+  },
+  "archive": {
+    "kind": "okx",
+    "source": {
+      "venue": "OKX Spot",
+      "instrument": "BTC-USDT",
+      "endpoint": "https://www.okx.com/api/v5/market/history-candles",
+      "downloadedAt": "2026-10-20T20:24:40.848Z"
+    },
+    "rawSha256": "ce64f96f0d17d6b0c085fd66d135033a01157e884724133910fc0942392065f7",
+    "rawBytes": 982977,
+    "archiveSchema": null,
+    "archiveHashes": {
+      "15m": "667db201bbcb7969764d036e31c8c7b161d6b882c9b53ddf3f368455dc83e199",
+      "1Dutc": "e5ab7e4f3cb347c96116c97d70dbec3f8e403bc0108c9318bea452311c81fecb",
+      "1Wutc": "13e4346d991f9ceba2fbba7a5504e3c22510b625b0a318c2769a76ab9de013a1",
+      "1Mutc": "3de6cc3a065c29e7f32407fe5e41be4eceda729c0d22727b302304dbd7345d65"
+    },
+    "context": null,
+    "archiveRequestedStart": null,
+    "archiveRequestedEnd": "2026-10-21T00:00:00.000Z"
+  },
+  "ledgersSha256": "a0372adbfd97ae47362b7981395a901ad477c060af3282284142d619522fa782",
+  "summary": [
+    {
+      "period": "development",
+      "family": "baseline",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 36,
+      "selectedTickets": 10,
+      "suppressedWhileBusy": 26,
+      "entriesByPath": {
+        "highFirst": 7,
+        "lowFirst": 7
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 3,
+        "lowFirst": 3
+      },
+      "ambiguous": 2,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 5,
+      "netR": -4.040674790735831,
+      "meanNetR": -0.8081349581471662,
+      "profitFactor": 0,
+      "stopsBeforeTP1": 3,
+      "targetCounts": [
+        2,
+        1,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.5681406375247714,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 7,
+          "noEntryObservation": 3,
+          "openedTrades": 7,
+          "closedTrades": 7,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 2,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9810.165354162302,
+          "netPnl": -189.8346458376982,
+          "netReturn": -0.01898346458376987,
+          "maxClosingMarkDrawdown": 267.58553646303335,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.026758553646303335,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.02655210863685373,
+          "totalFees": 69.97125657040911,
+          "maxRiskFraction": 0.008159812194580535,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.8079808131467194,
+          "markQuality": {
+            "observed15mBars": 13216,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 7,
+          "noEntryObservation": 3,
+          "openedTrades": 7,
+          "closedTrades": 7,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 2,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9795.441533966117,
+          "netPnl": -204.55846603388272,
+          "netReturn": -0.020455846603388284,
+          "maxClosingMarkDrawdown": 282.3093566592179,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.02823093566592179,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.028013131076878632,
+          "totalFees": 69.94126073940653,
+          "maxRiskFraction": 0.008159812194580536,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.8067681359098684,
+          "markQuality": {
+            "observed15mBars": 13216,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "development",
+      "family": "breakdown",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 1,
+      "selectedTickets": 1,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 1,
+        "lowFirst": 1
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 1,
+      "netR": 1.8375381968341507,
+      "meanNetR": 1.8375381968341507,
+      "profitFactor": null,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        1,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.47254606583172576,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 1,
+          "entryObservations": 1,
+          "noEntryObservation": 0,
+          "openedTrades": 1,
+          "closedTrades": 1,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10136.977052006217,
+          "netPnl": 136.9770520062175,
+          "netReturn": 0.013697705200621746,
+          "maxClosingMarkDrawdown": 90.7684730580404,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.009076847305804039,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008998708801633226,
+          "totalFees": 9.853169778215566,
+          "maxRiskFraction": 0.007454378485422112,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7454378485422112,
+          "markQuality": {
+            "observed15mBars": 5600,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 1,
+          "entryObservations": 1,
+          "noEntryObservation": 0,
+          "openedTrades": 1,
+          "closedTrades": 1,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10136.977052006217,
+          "netPnl": 136.9770520062175,
+          "netReturn": 0.013697705200621746,
+          "maxClosingMarkDrawdown": 90.7684730580404,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.009076847305804039,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008998708801633226,
+          "totalFees": 9.853169778215566,
+          "maxRiskFraction": 0.007454378485422112,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7454378485422112,
+          "markQuality": {
+            "observed15mBars": 5600,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "development",
+      "family": "rejection",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 2,
+      "selectedTickets": 2,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 2,
+      "netR": 1.2529758787909617,
+      "meanNetR": 0.6264879393954809,
+      "profitFactor": 2.0962556039234204,
+      "stopsBeforeTP1": 1,
+      "targetCounts": [
+        1,
+        1,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 1.3261116946260552,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10013.602454604516,
+          "netPnl": 13.602454604515515,
+          "netReturn": 0.001360245460451548,
+          "maxClosingMarkDrawdown": 89.61294713770985,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.008961294713770985,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008869745281512732,
+          "totalFees": 20.069543403733977,
+          "maxRiskFraction": 0.007760331331848334,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7840429903455285,
+          "markQuality": {
+            "observed15mBars": 12624,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10013.602454604516,
+          "netPnl": 13.602454604515515,
+          "netReturn": 0.001360245460451548,
+          "maxClosingMarkDrawdown": 89.61294713770985,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.008961294713770985,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008869745281512732,
+          "totalFees": 20.069543403733977,
+          "maxRiskFraction": 0.007760331331848334,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7840429903455285,
+          "markQuality": {
+            "observed15mBars": 12624,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "development",
+      "family": "baseline",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 36,
+      "selectedTickets": 10,
+      "suppressedWhileBusy": 26,
+      "entriesByPath": {
+        "highFirst": 7,
+        "lowFirst": 7
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 3,
+        "lowFirst": 3
+      },
+      "ambiguous": 2,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 5,
+      "netR": -1.0149409803233393,
+      "meanNetR": -0.20298819606466784,
+      "profitFactor": 0.6675022041731409,
+      "stopsBeforeTP1": 3,
+      "targetCounts": [
+        2,
+        2,
+        1
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.5681406375247714,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 7,
+          "noEntryObservation": 3,
+          "openedTrades": 7,
+          "closedTrades": 7,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 2,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9879.353921961552,
+          "netPnl": -120.64607803844774,
+          "netReturn": -0.012064607803844773,
+          "maxClosingMarkDrawdown": 213.3721753605405,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.02133721753605405,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.021141183591334618,
+          "totalFees": 0,
+          "maxRiskFraction": 0.008159812194580536,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.8128520579547002,
+          "markQuality": {
+            "observed15mBars": 13216,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 7,
+          "noEntryObservation": 3,
+          "openedTrades": 7,
+          "closedTrades": 7,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 2,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9832.95324934902,
+          "netPnl": -167.04675065097945,
+          "netReturn": -0.016704675065097985,
+          "maxClosingMarkDrawdown": 259.7728479730722,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.02597728479730722,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.02573862061331456,
+          "totalFees": 0,
+          "maxRiskFraction": 0.008159812194580535,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.8090343101018033,
+          "markQuality": {
+            "observed15mBars": 13216,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "development",
+      "family": "breakdown",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 1,
+      "selectedTickets": 1,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 1,
+        "lowFirst": 1
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 1,
+      "netR": 1.8375381968341507,
+      "meanNetR": 1.8375381968341507,
+      "profitFactor": null,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        1,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.47254606583172576,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 1,
+          "entryObservations": 1,
+          "noEntryObservation": 0,
+          "openedTrades": 1,
+          "closedTrades": 1,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10136.977052006217,
+          "netPnl": 136.9770520062175,
+          "netReturn": 0.013697705200621746,
+          "maxClosingMarkDrawdown": 90.7684730580404,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.009076847305804039,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008998708801633226,
+          "totalFees": 9.853169778215566,
+          "maxRiskFraction": 0.007454378485422112,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7454378485422112,
+          "markQuality": {
+            "observed15mBars": 5600,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 1,
+          "entryObservations": 1,
+          "noEntryObservation": 0,
+          "openedTrades": 1,
+          "closedTrades": 1,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10136.977052006217,
+          "netPnl": 136.9770520062175,
+          "netReturn": 0.013697705200621746,
+          "maxClosingMarkDrawdown": 90.7684730580404,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.009076847305804039,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008998708801633226,
+          "totalFees": 9.853169778215566,
+          "maxRiskFraction": 0.007454378485422112,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7454378485422112,
+          "markQuality": {
+            "observed15mBars": 5600,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "development",
+      "family": "rejection",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 2,
+      "selectedTickets": 2,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 2,
+      "netR": 1.2529758787909617,
+      "meanNetR": 0.6264879393954809,
+      "profitFactor": 2.0962556039234204,
+      "stopsBeforeTP1": 1,
+      "targetCounts": [
+        1,
+        1,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 1.3261116946260552,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10013.602454604516,
+          "netPnl": 13.602454604515515,
+          "netReturn": 0.001360245460451548,
+          "maxClosingMarkDrawdown": 89.61294713770985,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.008961294713770985,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008869745281512732,
+          "totalFees": 20.069543403733977,
+          "maxRiskFraction": 0.007760331331848334,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7840429903455285,
+          "markQuality": {
+            "observed15mBars": 12624,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "development",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10013.602454604516,
+          "netPnl": 13.602454604515515,
+          "netReturn": 0.001360245460451548,
+          "maxClosingMarkDrawdown": 89.61294713770985,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.008961294713770985,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.008869745281512732,
+          "totalFees": 20.069543403733977,
+          "maxRiskFraction": 0.007760331331848334,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.7840429903455285,
+          "markQuality": {
+            "observed15mBars": 12624,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "baseline",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 19,
+      "selectedTickets": 10,
+      "suppressedWhileBusy": 9,
+      "entriesByPath": {
+        "highFirst": 8,
+        "lowFirst": 8
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "ambiguous": 1,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 7,
+      "netR": -1.2464870616575763,
+      "meanNetR": -0.1780695802367965,
+      "profitFactor": 0.7312354350148725,
+      "stopsBeforeTP1": 3,
+      "targetCounts": [
+        4,
+        3,
+        1
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.2767917800071602,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 8,
+          "noEntryObservation": 2,
+          "openedTrades": 8,
+          "closedTrades": 8,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 1,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9949.985772844977,
+          "netPnl": -50.014227155023036,
+          "netReturn": -0.005001422715502302,
+          "maxClosingMarkDrawdown": 118.0732985785362,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.01180732985785362,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.011796625588775526,
+          "totalFees": 79.63070917433411,
+          "maxRiskFraction": 0.00304037747275804,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.30333329326168484,
+          "markQuality": {
+            "observed15mBars": 14864,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 8,
+          "noEntryObservation": 2,
+          "openedTrades": 8,
+          "closedTrades": 8,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 1,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 9929.024644340276,
+          "netPnl": -70.9753556597243,
+          "netReturn": -0.007097535565972479,
+          "maxClosingMarkDrawdown": 138.91016625569318,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.013891016625569318,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.013878423331275144,
+          "totalFees": 79.58885947494242,
+          "maxRiskFraction": 0.00304037747275804,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.30269427645452873,
+          "markQuality": {
+            "observed15mBars": 14864,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "breakdown",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 0,
+      "selectedTickets": 0,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 0,
+      "netR": 0,
+      "meanNetR": null,
+      "profitFactor": null,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        0,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": null,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "noIncludedOrders": true
+        },
+        {
+          "pathName": "lowFirst",
+          "noIncludedOrders": true
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "rejection",
+      "cost": "10bps-fee-2bps",
+      "qualifyingTickets": 2,
+      "selectedTickets": 2,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 2,
+      "netR": 2.1162455855654247,
+      "meanNetR": 1.0581227927827124,
+      "profitFactor": 5.073429691851564,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        2,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.304063646975912,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10062.86003196536,
+          "netPnl": 62.86003196535967,
+          "netReturn": 0.006286003196535939,
+          "maxClosingMarkDrawdown": 60.86674241194669,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.006086674241194669,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.006064086560442614,
+          "totalFees": 19.9983908265183,
+          "maxRiskFraction": 0.003511098820590602,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.3539626234933285,
+          "markQuality": {
+            "observed15mBars": 13760,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "10bps-fee-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10062.86003196536,
+          "netPnl": 62.86003196535967,
+          "netReturn": 0.006286003196535939,
+          "maxClosingMarkDrawdown": 60.86674241194669,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.006086674241194669,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.006064086560442614,
+          "totalFees": 19.9983908265183,
+          "maxRiskFraction": 0.003511098820590602,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.3539626234933285,
+          "markQuality": {
+            "observed15mBars": 13760,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "baseline",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 19,
+      "selectedTickets": 10,
+      "suppressedWhileBusy": 9,
+      "entriesByPath": {
+        "highFirst": 8,
+        "lowFirst": 8
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "ambiguous": 1,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 7,
+      "netR": 1.2849404672770568,
+      "meanNetR": 0.18356292389672227,
+      "profitFactor": 1.4036204939363943,
+      "stopsBeforeTP1": 3,
+      "targetCounts": [
+        4,
+        3,
+        1
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.2767917800071602,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 8,
+          "noEntryObservation": 2,
+          "openedTrades": 8,
+          "closedTrades": 8,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 1,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10029.886556199473,
+          "netPnl": 29.88655619947349,
+          "netReturn": 0.0029886556199474335,
+          "maxClosingMarkDrawdown": 73.49628214134827,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.0073496282141348275,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.007336379529038698,
+          "totalFees": 0,
+          "maxRiskFraction": 0.00304037747275804,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.3051566114815364,
+          "markQuality": {
+            "observed15mBars": 14864,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 10,
+          "entryObservations": 8,
+          "noEntryObservation": 2,
+          "openedTrades": 8,
+          "closedTrades": 8,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 1,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10008.799351517384,
+          "netPnl": 8.799351517383911,
+          "netReturn": 0.0008799351517383425,
+          "maxClosingMarkDrawdown": 94.40409859105603,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.009440409859105603,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.00942339226124111,
+          "totalFees": 0,
+          "maxRiskFraction": 0.00304037747275804,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.30451503892831283,
+          "markQuality": {
+            "observed15mBars": 14864,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "breakdown",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 0,
+      "selectedTickets": 0,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 0,
+      "netR": 0,
+      "meanNetR": null,
+      "profitFactor": null,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        0,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": null,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "noIncludedOrders": true
+        },
+        {
+          "pathName": "lowFirst",
+          "noIncludedOrders": true
+        }
+      ]
+    },
+    {
+      "period": "evaluation",
+      "family": "rejection",
+      "cost": "strict-through-2bps",
+      "qualifyingTickets": 2,
+      "selectedTickets": 2,
+      "suppressedWhileBusy": 0,
+      "entriesByPath": {
+        "highFirst": 2,
+        "lowFirst": 2
+      },
+      "targetBeforeEntryCancellationsByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "expiredByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "ambiguous": 0,
+      "openByPath": {
+        "highFirst": 0,
+        "lowFirst": 0
+      },
+      "closed": 2,
+      "netR": 2.1162455855654247,
+      "meanNetR": 1.0581227927827124,
+      "profitFactor": 5.073429691851564,
+      "stopsBeforeTP1": 0,
+      "targetCounts": [
+        2,
+        0,
+        0
+      ],
+      "medianEntryDistanceFromPrior15mClosePct": 0.304063646975912,
+      "accounts": [
+        {
+          "pathName": "highFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10062.86003196536,
+          "netPnl": 62.86003196535967,
+          "netReturn": 0.006286003196535939,
+          "maxClosingMarkDrawdown": 60.86674241194669,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.006086674241194669,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.006064086560442614,
+          "totalFees": 19.9983908265183,
+          "maxRiskFraction": 0.003511098820590602,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.3539626234933285,
+          "markQuality": {
+            "observed15mBars": 13760,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        },
+        {
+          "pathName": "lowFirst",
+          "period": "evaluation",
+          "horizon": "1Dutc",
+          "selection": "selected",
+          "costCase": "strict-through-2bps",
+          "eligibleContracts": 2,
+          "entryObservations": 2,
+          "noEntryObservation": 0,
+          "openedTrades": 2,
+          "closedTrades": 2,
+          "censoredOpenTrades": 0,
+          "ambiguousPathContracts": 0,
+          "skippedOverlap": [],
+          "initialEquity": 10000,
+          "endEquity": 10062.86003196536,
+          "netPnl": 62.86003196535967,
+          "netReturn": 0.006286003196535939,
+          "maxClosingMarkDrawdown": 60.86674241194669,
+          "maxClosingMarkDrawdownFractionOfInitialEquity": 0.006086674241194669,
+          "maxClosingMarkDrawdownFractionOfPeak": 0.006064086560442614,
+          "totalFees": 19.9983908265183,
+          "maxRiskFraction": 0.003511098820590602,
+          "maxNotionalFraction": 0.5,
+          "maxRiskCapR": 0.3539626234933285,
+          "markQuality": {
+            "observed15mBars": 13760,
+            "missingPathMarkObservations": 0,
+            "gaps": []
+          },
+          "funding": null,
+          "shortFinancing": "unknown_unmodeled",
+          "interpretation": "Sequential one-active-position diagnostic from runner-included hypothetical contracts; account equity marks open residuals at each observed 15m close without forced liquidation. Ambiguous contracts are included only in the requested canonical-path sensitivity; not primary performance."
+        }
+      ]
+    }
+  ]
+}

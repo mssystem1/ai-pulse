@@ -1,0 +1,15 @@
+{
+  "id": "btc-daily-continuation-v1",
+  "registeredAt": "2026-11-29T17:02:30.347Z",
+  "inputs": {
+    "scripts/btc-daily-continuation-spec.json": "496aca092c363ef0d966fe52d9de93637571682329e854ef0a8be4675d036e3d",
+    "docs/backtests/data/btc-okx-20261020.json.gz": "ce64f96f0d17d6b0c085fd66d135033a01157e884724133910fc0942392065f7",
+    "scripts/compare-btc-daily-continuation.mjs": "e90c92a4a49ef972efa6f0b0e7134dddb51646ef3ee4b0bd23cff5c49bdc3195",
+    "scripts/btc-setup-history-data.mjs": "b5b80902b7a2dcda9d7e88048643ebbb5ed06b4977a3d697c724b66c42f6b474",
+    "scripts/btc-setup-execution.mjs": "f09b84811df537b725134487e4ae75837acfd75911daa3776bc9a9b3ff959ed5",
+    "scripts/btc-setup-history-ledger.mjs": "c94a95ce228e7c86dbe32ef9602e94511d15b7c4134e9fe8fde9b2dbb4dd997a",
+    "scripts/btc-setup-history-account.mjs": "f69b3acfa7c7194f266559759c4e4f12803445a00f38d48318916f0faa6bd4a6",
+    "docs/backtests/btc-setup-quality-build-20261119/okx-development-executions.json.gz": "3b54f7c2a3516c0bfb5b9a1a6ad918e49712a7c73a4f0177e68c99fdd6b4b350",
+    "docs/backtests/btc-setup-quality-build-20261119/okx-evaluation-executions.json.gz": "f7efd7d5c1bd84457c5a09326f624b3daccdc212560a6bdea416dfa47c8bc5a8"
+  }
+}

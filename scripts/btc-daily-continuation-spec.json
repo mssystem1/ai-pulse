@@ -1,0 +1,23 @@
+{
+  "id": "btc-daily-continuation-v1",
+  "venue": "OKX BTC-USDT spot",
+  "scope": "Bearish daily context and 4H timing. Compare two research setups with matched selected short contracts from the previously archived source-limits research planner. The November example and the archive periods were already studied.",
+  "context": "At the 4H signal open, the last completed UTC week has a strictly lower high and low than the prior week. The latest completed daily close is below the latest confirmed daily swing low. A swing has one strict neighbor on either side and becomes available at the right-hand candle close.",
+  "breakdown": "First completed 4H close below the most recent 4H swing low known at signal open, following a completed close at or above it. Rest a sell limit at that broken low after the signal close.",
+  "resistanceRejection": "First completed 4H test of the most recent confirmed 4H swing high known at signal open. Previous close is below, signal high reaches the level and signal close is below it. Rest a sell limit at the tested level after the signal close. If equally timed with a fresh breakdown, record the rejection as skipped. A pre-signal visit to lower prices does not invalidate a newly observed reaction.",
+  "deduplication": "First event per family per reference swing while the context qualifies. Consumed even if later rejected on geometry or suppressed by a busy ledger.",
+  "levels": "Take up to two distinct nearest lower lows from the last seven daily candles completed by the signal open. Reject if TP1 is at or above signal close. Equal original-position fractions across available objectives. Gross weighted payoff must be at least 1R. No mandatory 1R TP1.",
+  "protection": "Fixed maximum of the signal high plus 0.2 ATR and entry plus 0.5 ATR, rounded up to 0.10 USDT research tick. ATR is the arithmetic average of the last 14 completed 4H true ranges including the signal. Multipliers follow the previous planner's stated protection structure. This spec uses its own explicit ATR calculation.",
+  "workingOrder": "Sell limit after the completed 4H signal. Exclusive 24h entry deadline. Cancel fresh breakdown if a later 4H close is strictly above the broken level before entry. Cancel reaction if a later 4H close is above the signal high before entry. Cancel either if TP1 trades first after publication. Two OHLC traversals preserve same-bar order uncertainty. Positions already entered retain fixed SL and targets through the sample; mark unresolved remains.",
+  "baseline": "Archived selected 1Dutc short contracts published in the same bearish context as defined at the corresponding 4H signal open. Use original frozen prices, quotas, expiry and event policy. Matching is by context and period, not one-to-one order pairing. Baseline may publish outside a new candidate signal.",
+  "windows": [
+    {"period":"development","start":"2025-10-20T00:00:00Z","end":"2026-04-01T00:00:00Z"},
+    {"period":"evaluation","start":"2026-05-01T00:00:00Z","end":"2026-10-20T00:00:00Z"}
+  ],
+  "costs": [
+    {"id":"10bps-fee-2bps","feeBps":10,"slippageBps":2,"fillConvention":"touch","throughBps":2},
+    {"id":"strict-through-2bps","feeBps":10,"slippageBps":2,"fillConvention":"strict_through","throughBps":2}
+  ],
+  "account": {"initialEquity":10000,"riskFraction":0.01,"notionalCap":0.5},
+  "qualification": "Review fills, exclusions, early stops, net R, profit factor, marked cash and marked drawdown for each period and fill model. No parameter changes in response to these outcomes. Sparse cases and reviewed history do not qualify production or replace forward evidence. Shorts use spot marks with no funding or borrow modeled."
+}

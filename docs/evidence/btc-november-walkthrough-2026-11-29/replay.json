@@ -1,0 +1,317 @@
+{
+  "instrument": "OKX BTC-USDT spot",
+  "specSha256": "b50601534f5d2d02adcdda621493c76108660e20cee042d84b2cae4a6772f8e7",
+  "archivePartitions": [
+    {
+      "file": "2026-11-13.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261113/BTC-USDT-trades-2026-11-13.zip",
+      "sha256": "5920ed064febbe642033d329532119d5abda7ca1d4ea8f7414646318abd235d9",
+      "bytes": 7491500,
+      "start": "2026-11-12T16:00:00.000+00:00",
+      "endExclusive": "2026-11-13T16:00:00.000+00:00",
+      "rows": 858479
+    },
+    {
+      "file": "2026-11-14.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261114/BTC-USDT-trades-2026-11-14.zip",
+      "sha256": "9229e6dffd2a35737ad90b370d09067f134f102801aaad475e4fc141307590bd",
+      "bytes": 5350214,
+      "start": "2026-11-13T16:00:00.000+00:00",
+      "endExclusive": "2026-11-14T16:00:00.000+00:00",
+      "rows": 602122
+    },
+    {
+      "file": "2026-11-17.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261117/BTC-USDT-trades-2026-11-17.zip",
+      "sha256": "e8077fca5f48d6e26afb4c7025eb4a21f1df15ba1a6dc4a14a0601ce0a2a390e",
+      "bytes": 4365431,
+      "start": "2026-11-16T16:00:00.000+00:00",
+      "endExclusive": "2026-11-17T16:00:00.000+00:00",
+      "rows": 481010
+    },
+    {
+      "file": "2026-11-18.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261118/BTC-USDT-trades-2026-11-18.zip",
+      "sha256": "a7676f80a282584da3e89f7d63e3539aa67c7824f37e82b84b33291501d086ff",
+      "bytes": 4120779,
+      "start": "2026-11-17T16:00:00.000+00:00",
+      "endExclusive": "2026-11-18T16:00:00.000+00:00",
+      "rows": 443633
+    },
+    {
+      "file": "2026-11-19.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261119/BTC-USDT-trades-2026-11-19.zip",
+      "sha256": "8fe209b4a24e4426e27f990ee083618e23736979767b610da2d6f02aca1cb408",
+      "bytes": 4652434,
+      "start": "2026-11-18T16:00:00.000+00:00",
+      "endExclusive": "2026-11-19T16:00:00.000+00:00",
+      "rows": 504896
+    },
+    {
+      "file": "2026-11-20.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261120/BTC-USDT-trades-2026-11-20.zip",
+      "sha256": "4572ab7c873015fc36715c9540eae840721bb088366b975310d7a8bbe5b808ec",
+      "bytes": 7510681,
+      "start": "2026-11-19T16:00:00.000+00:00",
+      "endExclusive": "2026-11-20T16:00:00.000+00:00",
+      "rows": 842914
+    },
+    {
+      "file": "2026-11-21.zip",
+      "url": "https://static.okx.com/cdn/okex/traderecords/trades/daily/20261121/BTC-USDT-trades-2026-11-21.zip",
+      "sha256": "19485fdb8920fd3122fec9c2b547ef606357c0ba6a883c69e47e42d798297416",
+      "bytes": 11974420,
+      "start": "2026-11-20T16:00:00.000+00:00",
+      "endExclusive": "2026-11-21T16:00:00.000+00:00",
+      "rows": 1309333
+    }
+  ],
+  "reconciled4HCandles": 42,
+  "observationsEndExclusive": "2026-11-21T16:00:00.000+00:00",
+  "availability": {
+    "atComparison": "Conditional. No completed break below 63910.",
+    "triggerOpen": "2026-11-17T16:00:00.000+00:00",
+    "triggerClose": "2026-11-17T20:00:00.000+00:00",
+    "triggerOHLC": [
+      64112.5,
+      64479.6,
+      63453.8,
+      63758.7
+    ],
+    "alternateCrossedBeforeTrigger": false
+  },
+  "archivedRevisionVerifiedThrough": "2026-11-18T15:45:00.000Z",
+  "archivedRevisionEntryWindow": "Restrict the comparator to the previously audited observation window for an initial entry. This is an observation cutoff, not recovered order expiry. The entry occurs before it; subsequent contacts are tracked afterward.",
+  "archivedRevisionAfterCutoff": "Further target contacts are an extension on public spot trade data, using the published audit's fixed prices.",
+  "tickets": [
+    {
+      "label": "November 13 broken daily support",
+      "at": "2026-11-13T00:00:00.000+00:00",
+      "entryExpiresAt": "2026-11-14T00:00:00.000+00:00",
+      "entry": 72727.3,
+      "hardStop": 73150.1,
+      "targets": [
+        {
+          "price": 71111.2,
+          "fraction": 1.0
+        }
+      ],
+      "grossWeightedR": 3.8223746452223275,
+      "stopDistance": 422.8,
+      "costedStopDistance": 583.32205002,
+      "state": "cancelled_tp1_before_entry",
+      "events": [
+        {
+          "event": "cancelled_tp1_before_entry",
+          "time": "2026-11-13T00:31:48.704+00:00",
+          "tradeId": 1082176156,
+          "printPrice": 71111.2
+        }
+      ],
+      "firstEntryContactWhileScheduled": null,
+      "firstTargetContactsAfterStop": {},
+      "maxPriceInObservedOrderWindow": 71518.9,
+      "minPriceInObservedOrderWindow": 67510.4,
+      "hypotheticalNetUsdtPerBtc": null,
+      "hypotheticalNetR": null
+    },
+    {
+      "label": "Published EMA plan",
+      "at": "2026-11-17T09:34:04.033+00:00",
+      "entryExpiresAt": "2026-11-18T17:34:04.033+00:00",
+      "entry": 70613.8133569,
+      "hardStop": 81732.8789541,
+      "targets": [
+        {
+          "price": 63042.8,
+          "fraction": 0.5
+        },
+        {
+          "price": 58628.1,
+          "fraction": 0.5
+        }
+      ],
+      "grossWeightedR": 0.8794231198134477,
+      "stopDistance": 11119.0655972,
+      "costedStopDistance": 11287.775211877612,
+      "state": "admission_rejected",
+      "events": [],
+      "firstEntryContactWhileScheduled": null,
+      "firstTargetContactsAfterStop": {},
+      "maxPriceInObservedOrderWindow": 65444.9,
+      "minPriceInObservedOrderWindow": 62287.0,
+      "hypotheticalNetUsdtPerBtc": null,
+      "hypotheticalNetR": null
+    },
+    {
+      "label": "Retrospective 4H reaction",
+      "at": "2026-11-17T09:34:04.033+00:00",
+      "entryExpiresAt": "2026-11-18T15:45:00.000+00:00",
+      "entry": 65057.4,
+      "hardStop": 65667.2130078,
+      "targets": [
+        {
+          "price": 64706.3,
+          "fraction": 0.5
+        },
+        {
+          "price": 63042.8,
+          "fraction": 0.3
+        },
+        {
+          "price": 61055.5,
+          "fraction": 0.2
+        }
+      ],
+      "grossWeightedR": 2.591466531193269,
+      "stopDistance": 609.8130078,
+      "costedStopDistance": 753.6841968519616,
+      "state": "targets_completed",
+      "events": [
+        {
+          "event": "entry_penetration",
+          "time": "2026-11-17T12:27:50.861+00:00",
+          "assumedPrice": 65057.4,
+          "tradeId": 1085390111,
+          "printPrice": 65057.6
+        },
+        {
+          "event": "tp1_contact",
+          "time": "2026-11-17T15:05:44.597+00:00",
+          "assumedPrice": 64706.3,
+          "fraction": 0.5,
+          "tradeId": 1085450959,
+          "printPrice": 64706.3
+        },
+        {
+          "event": "tp2_contact",
+          "time": "2026-11-18T15:47:42.062+00:00",
+          "assumedPrice": 63042.8,
+          "fraction": 0.3,
+          "tradeId": 1085952965,
+          "printPrice": 63042.8
+        },
+        {
+          "event": "tp3_contact",
+          "time": "2026-11-20T15:12:52.225+00:00",
+          "assumedPrice": 61055.5,
+          "fraction": 0.2,
+          "tradeId": 1087198862,
+          "printPrice": 61055.5
+        }
+      ],
+      "firstEntryContactWhileScheduled": {
+        "time": "2026-11-17T12:27:50.861+00:00",
+        "tradeId": 1085390110,
+        "printPrice": 65057.4
+      },
+      "firstTargetContactsAfterStop": {},
+      "maxPriceInObservedOrderWindow": 65444.9,
+      "minPriceInObservedOrderWindow": 63077.1,
+      "hypotheticalNetUsdtPerBtc": 1451.77551,
+      "hypotheticalNetR": 2.3806896399890145
+    },
+    {
+      "label": "Same reaction with TP1-first cancellation",
+      "at": "2026-11-17T09:34:04.033+00:00",
+      "entryExpiresAt": "2026-11-18T15:45:00.000+00:00",
+      "entry": 65057.4,
+      "hardStop": 65667.2130078,
+      "targets": [
+        {
+          "price": 64706.3,
+          "fraction": 0.5
+        },
+        {
+          "price": 63042.8,
+          "fraction": 0.3
+        },
+        {
+          "price": 61055.5,
+          "fraction": 0.2
+        }
+      ],
+      "grossWeightedR": 2.591466531193269,
+      "stopDistance": 609.8130078,
+      "costedStopDistance": 753.6841968519616,
+      "state": "cancelled_tp1_before_entry",
+      "events": [
+        {
+          "event": "cancelled_tp1_before_entry",
+          "time": "2026-11-17T09:34:04.282+00:00",
+          "tradeId": 1085340029,
+          "printPrice": 64404.3
+        }
+      ],
+      "firstEntryContactWhileScheduled": {
+        "time": "2026-11-17T12:27:50.861+00:00",
+        "tradeId": 1085390110,
+        "printPrice": 65057.4
+      },
+      "firstTargetContactsAfterStop": {},
+      "maxPriceInObservedOrderWindow": 65444.9,
+      "minPriceInObservedOrderWindow": 63077.1,
+      "hypotheticalNetUsdtPerBtc": null,
+      "hypotheticalNetR": null
+    },
+    {
+      "label": "Continuation after 4H support break",
+      "at": "2026-11-17T20:00:00.000+00:00",
+      "entryExpiresAt": "2026-11-18T20:00:00.000+00:00",
+      "entry": 63910.0,
+      "hardStop": 64479.7,
+      "targets": [
+        {
+          "price": 63315.0,
+          "fraction": 0.5
+        },
+        {
+          "price": 62000.0,
+          "fraction": 0.5
+        }
+      ],
+      "grossWeightedR": 2.1985255397577674,
+      "stopDistance": 569.7,
+      "costedStopDistance": 710.99853594,
+      "state": "stopped",
+      "events": [
+        {
+          "event": "entry_penetration",
+          "time": "2026-11-17T20:17:04.331+00:00",
+          "assumedPrice": 63910.0,
+          "tradeId": 1085620630,
+          "printPrice": 63910.7
+        },
+        {
+          "event": "stop_breach",
+          "time": "2026-11-17T21:24:22.864+00:00",
+          "assumedPrice": 64492.59594,
+          "fraction": 1.0,
+          "tradeId": 1085643167,
+          "printPrice": 64479.7
+        }
+      ],
+      "firstEntryContactWhileScheduled": {
+        "time": "2026-11-17T20:17:04.331+00:00",
+        "tradeId": 1085620630,
+        "printPrice": 63910.7
+      },
+      "firstTargetContactsAfterStop": {
+        "1": {
+          "time": "2026-11-18T14:38:37.827+00:00",
+          "tradeId": 1085893798,
+          "printPrice": 63315.0
+        },
+        "2": {
+          "time": "2026-11-19T20:29:49.635+00:00",
+          "tradeId": 1086620894,
+          "printPrice": 62000.0
+        }
+      },
+      "maxPriceInObservedOrderWindow": 65277.9,
+      "minPriceInObservedOrderWindow": 62287.0,
+      "hypotheticalNetUsdtPerBtc": -710.99853594,
+      "hypotheticalNetR": -1.2480227065824119
+    }
+  ]
+}

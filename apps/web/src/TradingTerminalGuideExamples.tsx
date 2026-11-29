@@ -1,12 +1,31 @@
 import type {Lang} from "./i18n";
 import {useGlobalChartAppearance} from "./useGlobalChartAppearance";
 
-function ExampleFigure({name,alt,caption,lang}:{name:string;alt:string;caption:string;lang:Lang}){
- const appearance=useGlobalChartAppearance(),src=`/terminal-guide/${name}-${appearance}.png`;
+function ExampleFigure({name,alt,caption,lang,themed=true}:{name:string;alt:string;caption:string;lang:Lang;themed?:boolean}){
+ const appearance=useGlobalChartAppearance(),src=`/terminal-guide/${name}${themed?`-${appearance}`:""}.png`;
  return <figure className="terminal-guide-figure">
   <a href={src} target="_blank" rel="noopener noreferrer" aria-label={lang==="zh"?`打开完整图片：${alt}`:`Open full-size image: ${alt}`}><img src={src} alt={alt} loading="lazy"/></a>
   <figcaption>{caption} <a href={src} target="_blank" rel="noopener noreferrer">{lang==="zh"?"打开完整图片 ↗":"Open full size ↗"}</a></figcaption>
  </figure>;
+}
+
+export function TerminalSetupGuideExample({lang}:{lang:Lang}){
+ const tr=(en:string,zh:string)=>lang==="zh"?zh:en;
+ return <section className="terminal-guide-example" aria-labelledby="terminal-setup-guide">
+  <h4 id="terminal-setup-guide">{tr("Read the setup before following it","跟踪前先读懂交易计划")}</h4>
+  <div className="terminal-guide-diagram">
+   <div><strong>{tr("Timeframe and context","周期与背景")}</strong><p>{tr("A daily setup reads the weekly context and uses completed 4H candles for entry evidence. A weekly setup reads monthly context and uses completed daily candles for entry evidence. Each has its own thesis and levels.","日线计划参考周线背景，以已收盘的 4 小时 K 线作为入场依据。周线计划参考月线背景，以已收盘的日线作为入场依据。两者各有独立的交易逻辑和价位。")}</p></div>
+   <div><strong>{tr("Entry and risk","入场与风险")}</strong><p>{tr("Read the order type, entry price, expiry and fixed hard stop. A passive limit can rest at its level. A confirmed retest needs the named event first. A distant limit describes where you would enter if price returns.","查看订单类型、入场价、到期时间和固定止损。被动限价可在指定价位挂单；确认回测须先发生所列事件。远离现价的限价表示价格回到该位置时才会考虑入场。")}</p></div>
+   <div><strong>{tr("Targets and event order","目标与事件顺序")}</strong><p>{tr("Review TP1 through TP3 and their quantities when available. The first partial exit can offer less than 1R. A target reached after the stop does not count as an exit on the original setup.","如果有 TP1 至 TP3，请查看各目标价位及对应减仓比例。第一个部分止盈目标的回报可低于 1R。止损后才到达的目标不计为原计划的止盈。")}</p></div>
+  </div>
+  <ExampleFigure name="btc-november-4h" themed={false} lang={lang}
+   alt={tr("Historical BTC-USDT 4H candlesticks with a 63,910 sell limit, fixed stop and two targets", "BTC-USDT 历史 4 小时 K 线，标出 63,910 的卖出限价、固定止损及两个目标")}
+   caption={tr("OKX BTC-USDT, 17–20 November 2026. The 63,910 retest limit became available after the 4H close at 20:00 UTC on 17 November. The shaded candles show what happened later.","OKX BTC-USDT，2026 年 11 月 17 至 20 日。11 月 17 日 20:00 UTC 的 4 小时 K 线收盘后，63,910 的回测限价才可使用。阴影内为随后发生的行情。")}/>
+  <ExampleFigure name="btc-november-events" themed={false} lang={lang}
+   alt={tr("OKX trade sequence showing the entry crossed, then the stop, then both target prices on later days", "OKX 成交顺序：先穿过入场价，再触及止损，随后两天才到达两个目标价位")}
+   caption={tr("The entry price was crossed at 20:17 UTC. The 64,479.70 stop traded 67 minutes later. Both target levels traded after the stop. These public prints show the order of price events. An individual fill requires a separate order record.","20:17 UTC 价格穿过入场价，约 67 分钟后成交价触及 64,479.70 的止损。两个目标价位均在止损后才成交。公开成交记录显示价格事件的顺序；个人成交需查看订单记录。")}/>
+  <p>{tr("This is a research example. The historical comparison found too few qualifying trades to adopt either tested rule as a replacement for the planner.","这是一个研究示例。历史对比中符合条件的交易太少，因此两项测试规则均未用于替换现有计划生成器。")}</p>
+ </section>;
 }
 
 export function TerminalSessionGuideExample({lang}:{lang:Lang}){

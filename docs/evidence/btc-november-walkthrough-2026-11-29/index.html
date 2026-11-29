@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC November breakdown walkthrough</title>
+<style>
+  :root {color-scheme:light dark; font:16px/1.6 system-ui,sans-serif; --muted:#516074; --border:#a8b4c4; --panel:#eef3f8}
+  @media(prefers-color-scheme:dark) {:root {--muted:#b3c3d8; --border:#54667f; --panel:#192b40}}
+  body {max-width:74rem; margin:auto; padding:clamp(1rem,4vw,3rem)}
+  h1,h2,h3 {line-height:1.2; margin-bottom:.6em} h1 {font-size:clamp(2rem,5vw,3.2rem);margin-top:0}
+  h2 {margin-top:2rem} p {max-width:76ch} a {text-underline-offset:.18em}
+  .eyebrow, .muted, caption {color:var(--muted)} .eyebrow {font-weight:650}
+  .summary, .chart {padding:clamp(.8rem,2vw,1.4rem); border:1px solid var(--border); border-radius:.6rem;background:var(--panel)}
+  .summary p {margin:0} .chart {margin:0} canvas {display:block; width:100%; height:clamp(260px,45vw,400px); margin:.75rem 0; border-radius:.3rem}
+  label {font-weight:650} select {max-width:100%; font:inherit; padding:.3rem}
+  .scroll {overflow-x:auto} table {border-collapse:collapse;width:100%;min-width:710px;text-align:left}
+  td,th {vertical-align:top;padding:.6rem .75rem;border-bottom:1px solid var(--border)} th {background:var(--panel)}
+  td:nth-child(2),td:nth-child(3),td:nth-child(4) {font-variant-numeric:tabular-nums}
+  li {margin:.4rem 0} details {margin:.8rem 0} summary {font-weight:650;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <p class="eyebrow">OKX BTC-USDT spot · 12–21 November 2026 · UTC</p>
+  <h1>The November BTC breakdown</h1>
+  <p>The saved daily short called for a retracement to 70,613.81 or higher. This walkthrough checks what was visible before the assessment, when a closer continuation order became available, and which prices traded afterward.</p>
+</header>
+<div class="summary"><p><strong>The nearer continuation entry solved distance and still lost.</strong> After the 4H break, the 63,910 limit was crossed at 20:17 UTC on 17 November. The 64,479.70 stop traded 67 minutes later. The prior 65,057.40 reaction proposal reached all three targets in the extended replay, under a policy that allows a fresh reaction after price has already passed the original TP1.</p></div>
+
+<h2>What the chart showed at each decision</h2>
+<figure class="chart">
+  <label for="checkpoint">Show candles through</label>
+  <select id="checkpoint">
+    <option value="early">13 Nov, 00:00 · daily breakdown</option>
+    <option value="assessment" selected>17 Nov, 09:34 · saved assessment</option>
+    <option value="trigger">17 Nov, 20:00 · 4H support breaks</option>
+    <option value="stop">18 Nov, 00:00 · stop interval completed</option>
+    <option value="later">21 Nov, 16:00 · later observations</option>
+  </select>
+  <canvas id="price-chart" role="img" aria-label="Completed four-hour OKX BTC-USDT candles through the selected decision"></canvas>
+  <figcaption id="checkpoint-note" aria-live="polite">The last completed 4H candle closed at 64,735.20. The confirmed 63,910 swing low was still intact on completed candles.</figcaption>
+</figure>
+<ol>
+  <li><strong>13 Nov, 00:00.</strong> The last completed week had fallen from a 81,970.40 high and 76,265.20 low to 81,200 and 73,500. The daily close at 71,461 broke the confirmed 72,727.30 daily swing low. A retest sell limit could be posted at that level, with the 4H break candle high plus one tick as protection. Price reached the first objective at 00:31:48, and its highest print in the full order window was only 71,518.90. The order cancelled without an entry.</li>
+  <li><strong>17 Nov, 09:34.</strong> The most recent completed week had made another lower high and low, 75,598 and 62,000. The saved daily close was 64,879.40. The latest completed 4H close was 64,735.20, above the 63,910 swing low confirmed at 20:00 UTC the prior day. The continuation branch could state its trigger, with no sell limit at 63,910 yet. A completed 4H close above 65,687 would instead invalidate the bearish premise and warrant a separate long assessment.</li>
+  <li><strong>17 Nov, 20:00.</strong> The 16:00–20:00 candle closed at 63,758.70 after reaching 64,479.60. This was the first qualifying close through 63,910. The limit could now be placed with a 64,479.70 stop. The first two downside references were 63,315 and 62,000, known from completed November 14 and 15 daily candles.</li>
+  <li><strong>17 Nov, 20:17–21:24.</strong> The limit was crossed at 20:17:04.331, and the stop traded at 21:24:22.864. The market later printed 63,315 at 14:38 UTC on November 18 and 62,000 at 20:29 UTC on November 19. Both contacts were after the stop.</li>
+</ol>
+
+<h2>Side-by-side order tickets</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Order ticket comparison">
+<table>
+<thead><tr><th>Short ticket</th><th>Limit</th><th>Hard SL</th><th>Targets and size</th><th>Observed result</th></tr></thead>
+<tbody>
+  <tr><td>13 Nov daily breakdown<br><small>Case-study example</small></td><td>72,727.30</td><td>73,150.10</td><td>71,111.20 · 100%</td><td>TP1 traded first. Limit cancelled. No entry.</td></tr>
+  <tr><td>17 Nov original daily EMA<br><small>Saved assessment</small></td><td>70,613.81–74,225.62</td><td>81,732.88</td><td>63,042.80 / 58,628.10 at first contact · 50% / 50%</td><td>Rejected by the saved reward rule. The observed high through its original deadline was 65,444.90.</td></tr>
+  <tr><td>17 Nov 4H reaction<br><small>Prior retrospective comparator</small></td><td>65,057.40</td><td>65,667.21</td><td>64,706.30 / 63,042.80 / 61,055.50 · 50% / 30% / 20%</td><td>Entry crossed at 12:27:50.861. TP1 later that day, TP2 on 18 Nov and TP3 on 20 Nov. +2.38R under illustrative costs and assumed execution. The first post-publication trade was already below TP1.</td></tr>
+  <tr><td>17 Nov continuation at 20:00<br><small>Case-study candidate</small></td><td>63,910.00</td><td>64,479.70</td><td>63,315 / 62,000 · 50% / 50%</td><td>Entry crossed. Stopped before TP1. −1.25R under illustrative costs and assumed execution.</td></tr>
+</tbody>
+</table>
+</div>
+<p>The modeled continuation stop risk was 569.70 USDT per BTC before costs and 711.00 after 10 bps per side and 2 bps adverse stop slippage. The stop was the breakdown candle’s high plus 0.10. The next 4H bar’s rebound through it ended the trade. A rule for a better stop still needs evidence from comparable retests.</p>
+
+<h2>What PULSE needs to distinguish</h2>
+<p><strong>A fresh breakdown order and a new reaction into resistance have different prerequisites.</strong> For a fresh breakdown, cancel when the first objective trades before entry. For a reaction after the market has already visited the first objective, assess the return to resistance as a new decision and record which objectives are still valid. The earlier 65,057.40 ticket gets all three targets only in the comparator that allows an entry after the original TP1 was already passed. Applying the continuation cancellation rule to that same ticket cancels it at 09:34:04.282.</p>
+<p>The original 70k region remains useful as higher resistance context. The actionable question was which closer structure offered a retest with acceptable protection. The 63,910 case shows that fill rate and headline reward-to-risk alone miss the failure: its planned gross payoff was 2.20R, it got an entry observation, and its first target came after the stop.</p>
+<p>For further evaluation, record fresh breakdowns and separately evidenced resistance reactions at their decision times, including all nonfills and losses. Compare fill rate, stops before TP1, after-cost returns and drawdown against the existing planner before promoting either approach.</p>
+
+<h2>Source and execution limits</h2>
+<p>The replay checked 5,042,387 public trades across seven dated archives, with 42 four-hour windows matching the official candle OHLC. UTC+8 archive partitions were mapped to UTC using their timestamps. The walkthrough uses the archived 09:34 UTC assessment, the same daily region shown in the earlier screenshot. The rule choices illustrate a known historical incident. The original incident and earlier partial replay were already known when choosing them. Trade prices and chronology come from the public spot tape. Individual fills, available queue size and short financing remain unobserved.</p>
+<p><a href="walkthrough-spec.json">Case-study rules</a> · <a href="replay.json">Exact timestamps, trade IDs and archive hashes</a> · <a href="../btc-entry-reactions-2026-11-19/replay-later.json">Prior frozen replay</a> · <a href="../../BTC_ENTRY_REACTION_FIX_2026-11-19.md">Prior planner revision</a> · <a href="../../../scripts/replay-btc-november-walkthrough.py">Replay verifier</a> · <a href="https://www.okx.com/historical-data">OKX historical data</a></p>
+<script id="candles" type="application/json">[[1794355200000,73795.8,74030.1,73221.4,73774.7],[1794369600000,73774.7,74118.4,73480.0,74094.6],[1794384000000,74094.6,74179.7,73555.6,73991.4],[1794398400000,73991.8,74484.7,73388.0,74005.5],[1794412800000,73992.2,74778.8,73923.7,74411.4],[1794427200000,74410.9,74803.3,73481.0,74018.6],[1794441600000,74018.7,74229.5,73586.6,73800.7],[1794456000000,73801.7,73865.2,73419.5,73655.5],[1794470400000,73655.4,73698.8,72781.1,72952.2],[1794484800000,72952.2,73150.0,71238.6,71716.8],[1794499200000,71712.1,72227.9,71437.5,71691.6],[1794513600000,71690.9,71707.0,71111.2,71461.0],[1794528000000,71461.0,71518.9,68522.0,68963.6],[1794542400000,68960.9,69363.4,67510.4,68584.3],[1794556800000,68584.3,69575.8,68511.9,69321.5],[1794571200000,69321.5,70219.5,68104.3,68897.3],[1794585600000,68897.2,69132.9,68382.9,69060.7],[1794600000000,69060.8,69125.0,67860.0,68311.1],[1794614400000,68312.0,68447.7,66612.1,66741.3],[1794628800000,66741.3,67459.6,66450.0,67173.3],[1794643200000,67170.0,67521.8,66975.2,67278.4],[1794657600000,67278.4,67331.1,65074.0,65739.7],[1794672000000,65746.1,66191.0,65000.0,65726.3],[1794686400000,65726.3,65887.2,63315.0,64155.0],[1794700800000,64156.1,65592.9,62000.0,64824.2],[1794715200000,64820.5,65170.7,63773.7,64023.0],[1794729600000,64019.7,66134.2,63881.6,65358.9],[1794744000000,65359.2,65809.6,64441.9,64747.7],[1794758400000,64750.4,65233.1,64253.2,64951.2],[1794772800000,64951.2,65517.0,64704.9,65348.3],[1794787200000,65348.3,65399.9,64556.4,65113.2],[1794801600000,65115.9,65193.5,64300.0,64988.7],[1794816000000,64989.3,64994.2,64124.5,64447.5],[1794830400000,64447.5,65687.0,63910.0,64466.2],[1794844800000,64466.2,65187.9,64229.6,65062.5],[1794859200000,65062.5,65535.2,64784.2,64879.4],[1794873600000,64879.4,65212.1,64387.0,65057.4],[1794888000000,65057.4,65095.1,64300.0,64735.2],[1794902400000,64735.3,65003.2,64078.2,64991.2],[1794916800000,64991.2,65444.9,63336.9,64112.8],[1794931200000,64112.5,64479.6,63453.8,63758.7],[1794945600000,63758.7,65277.9,63678.8,64947.8],[1794960000000,64947.5,64999.9,64138.0,64457.0],[1794974400000,64455.7,64960.1,64314.0,64883.3],[1794988800000,64883.3,64883.3,64110.7,64238.6],[1795003200000,64239.9,64391.5,63010.7,63123.6],[1795017600000,63123.6,63534.9,62287.0,62748.2],[1795032000000,62747.9,63300.0,62050.1,63070.6],[1795046400000,63070.6,63300.0,62388.1,63204.2],[1795060800000,63204.2,63880.2,63204.1,63740.6],[1795075200000,63740.6,64084.9,63561.3,63953.0],[1795089600000,63954.0,64079.3,62777.0,63100.1],[1795104000000,63099.9,63413.2,62233.0,62365.1],[1795118400000,62366.0,62470.5,61428.6,61984.8],[1795132800000,61984.8,62638.8,61293.8,62153.1],[1795147200000,62155.7,62158.8,61388.0,61852.2],[1795161600000,61852.1,62341.7,61555.5,61815.6],[1795176000000,61814.6,62180.5,59396.5,59474.3],[1795190400000,59474.2,59838.8,57758.0,58558.5],[1795204800000,58558.3,59417.5,58211.4,58952.7],[1795219200000,58952.6,59251.5,56388.3,56736.0],[1795233600000,56736.0,58668.0,55134.0,57996.4],[1795248000000,57996.4,58646.0,57382.1,58209.4],[1795262400000,58209.9,61000.0,58141.1,59938.8]]</script>
+<script>
+const rows = JSON.parse(document.getElementById('candles').textContent);
+const selector = document.getElementById('checkpoint');
+const canvas = document.getElementById('price-chart');
+const note = document.getElementById('checkpoint-note');
+const stages = {
+  early: {cutoff:'2026-11-13T00:00:00Z', levels:[['Limit',72727.3],['SL',73150.1],['TP1',71111.2]], note:'Daily close 71,461. The retest limit at 72,727.30 can be placed at this decision.'},
+  assessment: {cutoff:'2026-11-17T09:34:04.033Z', levels:[['Original entry floor',70613.81],['Reaction entry',65057.4],['4H swing low',63910]], note:'The last completed 4H candle closed at 64,735.20. The confirmed 63,910 swing low was still intact on completed candles.'},
+  trigger: {cutoff:'2026-11-17T20:00:00Z', levels:[['Limit',63910],['SL',64479.7],['TP1',63315],['TP2',62000]], note:'The completed 4H bar closed at 63,758.70. The 63,910 retest limit becomes placeable.'},
+  stop: {cutoff:'2026-11-18T00:00:00Z', levels:[['Limit',63910],['SL',64479.7],['TP1',63315],['TP2',62000]], note:'The archive shows the entry level crossed at 20:17 and the stop traded at 21:24. The first objective was not reached while the ticket was open.'},
+  later: {cutoff:'2026-11-21T16:00:00Z', levels:[['Limit',63910],['SL',64479.7],['TP1',63315],['TP2',62000]], note:'Price later reached both targets. Those contacts occurred after the stop and do not count as exits.'}
+};
+function draw() {
+  const stage = stages[selector.value];
+  const frame = 4 * 60 * 60 * 1000;
+  const bars = rows.filter(r => r[0] + frame <= Date.parse(stage.cutoff)).slice(-72);
+  note.textContent = stage.note;
+  if (!bars.length) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight, scale = window.devicePixelRatio || 1;
+  canvas.width = w * scale; canvas.height = h * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#101e30'; ctx.fillRect(0, 0, w, h);
+  const prices = stage.levels.map(([, price]) => price);
+  const lo = Math.min(...bars.map(b => b[3]), ...prices) - 300;
+  const hi = Math.max(...bars.map(b => b[2]), ...prices) + 300;
+  const right = w - (w > 620 ? 160 : 76), top = 16, bottom = h - 32;
+  const y = p => top + (hi - p) / (hi - lo) * (bottom - top);
+  const gap = (right - 16) / bars.length;
+  for (const [i, [, open, high, low, close]] of bars.entries()) {
+    const x = 12 + (i + .5) * gap;
+    ctx.fillStyle = ctx.strokeStyle = close >= open ? '#62d4a9' : '#ff8588';
+    ctx.beginPath(); ctx.moveTo(x, y(high)); ctx.lineTo(x, y(low)); ctx.stroke();
+    const width = Math.max(1, Math.min(8, gap * .65));
+    ctx.fillRect(x - width / 2, y(Math.max(open, close)), width, Math.max(1, Math.abs(y(open) - y(close))));
+  }
+  ctx.font = '12px system-ui';
+  const labels = stage.levels.map(([label,p]) => ({label,p,line:y(p)})).sort((a,b) => a.line-b.line);
+  let labelAt = 0;
+  for (const {label,p,line} of labels) {
+    ctx.strokeStyle = label === 'SL' ? '#ff8588' : '#f3ce7a';
+    ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(10,line); ctx.lineTo(right,line); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#e8eff7';
+    labelAt = Math.max(line + 4, labelAt + 15);
+    const display = p.toLocaleString('en-US',{maximumFractionDigits:2});
+    ctx.fillText(w > 620 ? label + '  ' + display : display, right+6, labelAt);
+  }
+  ctx.fillStyle = '#b9c9dd';
+  const start = new Date(bars[0][0]).toISOString().slice(5,10);
+  const end = new Date(bars.at(-1)[0] + frame).toISOString().slice(5,16).replace('T',' ');
+  ctx.fillText(start + ' to ' + end + ' UTC · 4H', 12, h - 12);
+  canvas.setAttribute('aria-label','Completed four-hour candles through ' + stage.cutoff + '. ' + stage.note);
+}
+selector.addEventListener('change', draw);
+new ResizeObserver(draw).observe(canvas);
+draw();
+</script>
+</body>
+</html>
