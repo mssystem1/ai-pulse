@@ -61,6 +61,7 @@ export function TerminalRetainedMarketTools({market,token,active,visible=true,on
   const params=new URLSearchParams({instId:source.instId,timeframe:source.timeframe,session:preset,...(source.evidenceSnapshotId?{evidenceSnapshotId:source.evidenceSnapshotId}:{}),...(preset==="custom"&&applied?{start:String(applied.start),end:String(applied.end)}:{})});
   const result=await terminalRequest<Response>("history/session?"+params,{token,signal});
   if(!terminalSessionEvidenceMatches(result,source,preset==="custom"?applied??undefined:undefined))throw Error("Retained history did not match the reviewed market, UTC range or setup. Refresh the selected evidence.");
+  if(!result.session.backfill||!Array.isArray(result.session.gaps))throw Error("The retained session response is incomplete. Retry session history.");
   return{source,result};
  });
  const readBook=useRetainedRead(bookKey,active&&visible,async(signal)=>{
