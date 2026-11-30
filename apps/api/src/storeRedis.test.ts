@@ -7,7 +7,7 @@ import { validateRedisUrl } from "./nativeRedis.js";
 test("store adapter preserves raw Redis encoding, JSON values and command argument order", async () => {
   const original = globalThis.fetch;
   const calls: unknown[][] = [];
-  const replies: unknown[] = ["OK", '{"answer":42}', "OK", "plain", ["j2", "j1"], ["0", ["test:key"]], 1];
+  const replies: unknown[] = ["OK", '{"answer":42}', "OK", "plain", ["j2", "j1"], ["0", ["test:key"]], 1, ['{"answer":42}', null, "plain"]];
   globalThis.fetch = (async (_url, init) => {
     calls.push(JSON.parse(String(init?.body)));
     return Response.json({ result: replies.shift() });
@@ -25,6 +25,8 @@ test("store adapter preserves raw Redis encoding, JSON values and command argume
     assert.deepEqual(calls[0], ["SET", "test:key", '{"answer":42}', "EX", 60]);
     assert.deepEqual(calls[4], ["ZREVRANGE", "test:jobs", 0, 1]);
     assert.deepEqual(calls[6], ["EVAL", "return 1", 1, "key", "arg"]);
+    assert.deepEqual(await store.getMany(["test:key", "test:missing", "test:plain"]), [{ answer: 42 }, null, "plain"]);
+    assert.deepEqual(calls[7], ["MGET", "test:key", "test:missing", "test:plain"]);
   } finally { globalThis.fetch = original; resetKvCircuitForTests(); }
 });
 

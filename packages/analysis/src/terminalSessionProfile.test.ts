@@ -22,6 +22,19 @@ test("session VWAP and deviations use exact execution moments instead of profile
  assert.equal(value.sessionProfile!.rows[0].buy,1);assert.equal(value.sessionProfile!.rows[0].sell,3);
 });
 
+test("the indicator path skips unnecessary price rows while keeping exact execution quantities and validation",()=>{
+ const history=session([{price:100.1,size:1,side:"buy"},{price:100.9,size:3,side:"sell"}]);
+ const expected=terminalToolsFromSession(history,"15m").flow;
+ history.rows=[];
+ history.bars.forEach(bar=>{bar.rows=[];});
+ const {flow,value}=terminalToolsFromSession(history,"15m",{flowOnly:true});
+ assert.deepEqual(flow,expected);
+ assert.equal(value.orderFlow,undefined);
+ assert.throws(()=>terminalToolsFromSession(history,"15m"),/price rows/);
+ history.bars[0].sell=4;
+ assert.throws(()=>terminalToolsFromSession(history,"15m",{flowOnly:true}),/reconcile|moments/);
+});
+
 test("70% value area expands from POC through real bins, conserving volume across empty price rows",()=>{
  const {value}=terminalToolsFromSession(session([{price:100.2,size:1,side:"buy"},{price:102.2,size:5,side:"buy"},{price:103.2,size:3,side:"sell"},{price:105.2,size:2,side:"sell"}]),"15m"),p=value.sessionProfile!;
  assert.equal(p.poc,102.5);assert.equal(p.val,102);assert.equal(p.vah,104);assert.equal(p.valueFraction,.7);

@@ -43,11 +43,17 @@ export async function runNativeRedisCommand(url: string, command: unknown[], tim
     if (typeof name !== "string" || !name) throw new Error("Redis command name required");
     return await connection.client.call(name, ...args.map((arg) => String(arg)));
   } catch (error) {
-    connection.client.disconnect();
-    if (connections.get(url) === connection) connections.delete(url);
     // Whitelist useful categories, never echo server replies or command values.
     const detail = `${String(error)} ${connection.lastError || ""}`;
-    const category = /WRONGPASS|NOAUTH|AUTH/i.test(detail) ? "authentication failed"
+    const rejectedWrite = /\bMISCONF\b/i.test(String(error));
+    // A persistence rejection is a server reply on an established socket.
+    // Keep that socket so the recovery probe does not churn connections.
+    if (!rejectedWrite || connection.client.status !== "ready") {
+      connection.client.disconnect();
+      if (connections.get(url) === connection) connections.delete(url);
+    }
+    const category = rejectedWrite ? "persistence failure (MISCONF); writes are protected"
+      : /WRONGPASS|NOAUTH|AUTH/i.test(detail) ? "authentication failed"
       : /ENOTFOUND|EAI_AGAIN/i.test(detail) ? "hostname unavailable (private Railway hosts require Railway networking)"
       : /OOM/i.test(detail) ? "memory limit reached"
       : /READONLY/i.test(detail) ? "server is read-only"

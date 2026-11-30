@@ -11,6 +11,8 @@ type HistoryLease=string|HistoryFence;
 class HistoryLeaseLostError extends Error {constructor(){super("The public-history collector lease changed; stale work was discarded");}}
 export interface TerminalHistoryStorage{
  get<T>(key:string):Promise<T|null>;put(key:string,value:unknown,ttl:number):Promise<void>;
+ getMany?<T>(keys:readonly string[]):Promise<(T|null)[]>;
+ shortenExpiry?(keys:readonly string[],ttl:number):Promise<void>;
  cas(key:string,revision:number,value:Revisioned,ttl:number,fence?:HistoryFence):Promise<boolean>;
  acquire(key:string,token:string,seconds:number):Promise<boolean>;release(key:string,token:string):Promise<void>;
 }
@@ -18,6 +20,7 @@ export class MemoryTerminalHistoryStorage implements TerminalHistoryStorage{
  private data=new Map<string,{value:unknown;expires:number}>();constructor(private now=Date.now){}
  async get<T>(key:string){const old=this.data.get(key);return old&&old.expires>this.now()?structuredClone(old.value) as T:null;}
  async put(key:string,value:unknown,ttl:number){this.data.set(key,{value:structuredClone(value),expires:this.now()+ttl*1000});}
+ async shortenExpiry(keys:readonly string[],ttl:number){const expires=this.now()+ttl*1000;for(const key of keys){const entry=this.data.get(key);if(entry&&entry.expires>expires)entry.expires=expires;}}
  async cas(key:string,revision:number,value:Revisioned,ttl:number,fence?:HistoryFence){const lease=fence?this.data.get(fence.key):null;if(fence&&(!lease||lease.expires<=this.now()||lease.value!==fence.token))return false;const old=this.data.get(key),valid=old&&old.expires>this.now()?old.value as Revisioned:null;if((valid?.revision??0)!==revision)return false;this.data.set(key,{value:structuredClone(value),expires:this.now()+ttl*1000});return true;}
  async acquire(key:string,token:string,seconds:number){const old=this.data.get(key);if(old&&old.expires>this.now())return false;this.data.set(key,{value:token,expires:this.now()+seconds*1000});return true;}
  async release(key:string,token:string){if(this.data.get(key)?.value===token)this.data.delete(key);}
@@ -25,11 +28,15 @@ export class MemoryTerminalHistoryStorage implements TerminalHistoryStorage{
 class RedisTerminalHistoryStorage implements TerminalHistoryStorage{
  constructor(private redis:StoreRedis){}
  get<T>(key:string){return this.redis.get<T>(key);}async put(key:string,value:unknown,ttl:number){await this.redis.set(key,value,{ex:ttl});}
+ getMany<T>(keys:readonly string[]){return this.redis.getMany<T>(keys);}
+ async shortenExpiry(keys:readonly string[],ttl:number){
+  for(let i=0;i<keys.length;i+=64)await this.redis.eval("for _,key in ipairs(KEYS) do if redis.call('TTL',key)>tonumber(ARGV[1]) then redis.call('EXPIRE',key,ARGV[1]) end end return 1",keys.slice(i,i+64),[ttl]);
+ }
  async cas(key:string,revision:number,value:Revisioned,ttl:number,fence?:HistoryFence){return Number(await this.redis.eval("if ARGV[4]~='' and redis.call('GET',KEYS[2])~=ARGV[4] then return -1 end;local v=redis.call('GET',KEYS[1]);local r=0;if v then r=cjson.decode(v).revision end;if r~=tonumber(ARGV[1]) then return 0 end;redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]);return 1",fence?[key,fence.key]:[key],[revision,JSON.stringify(value),ttl,fence?.token??""]))===1;}
  async acquire(key:string,token:string,seconds:number){return await this.redis.set(key,token,{nx:true,ex:seconds})==="OK";}
  async release(key:string,token:string){await this.redis.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",[key],[token]);}
 }
-type Chunk={step:number;bars:TerminalHistoryBar[];knownAt:number;hashes:string[]};
+type Chunk={step:number;bars:TerminalHistoryBar[];knownAt:number;hashes:string[];ownerDay?:string};
 type Work={start:number;end:number;cursor?:string;refs:string[];oldest?:number;pages:number};
 type DayState=Revisioned&{instId:string;marketType:"spot"|"perpetual";day:number;target:number;coveredEnd:number;refs:string[];work?:Work;retryAt?:number;error?:string;knownAt:number};
 type BookHour=Revisioned&{frames:TerminalBookHistoryFrame[];source:string};
@@ -72,19 +79,20 @@ export class TerminalMarketHistory{
   for(let i=0;i<12;i++){if(token)await this.assertLease(token);const existing=await this.storage.get<T>(key),v=existing??create(),revision=v.revision;if(change(v)===false&&existing)return v;v.revision++;if(await this.storage.cas(key,revision,v,ttl,token?this.fence(token):undefined))return v;}throw Error("Public history changed concurrently; retry");
  }
  private validate(instId:string,start:number,end:number,book=false){if(!exact(instId)||![start,end].every(Number.isSafeInteger)||start<0||start%MINUTE||end%MINUTE||end<=start||end>this.now()||end-start>31*DAY||start<this.now()-(book?this.bookDays:this.days)*DAY-DAY)throw Error("Choose whole UTC minutes within configured history retention");}
- async ensure(input:{instId:string;start:number;end:number;priority?:boolean}){
+ async ensure(input:{instId:string;start:number;end:number;priority?:boolean;includeBooks?:boolean}){
   this.validate(input.instId,input.start,input.end);const dayKeys:string[]=[],bookKeys:string[]=[];
   for(let day=Math.floor(input.start/DAY)*DAY;day<input.end;day+=DAY){
    for(const marketType of ["spot","perpetual"] as const){const id=`${input.instId}:${marketType}:${day}`,key=this.key("day",id),target=Math.min(day+DAY,input.end);await this.mutate<DayState>(key,()=>({revision:0,instId:input.instId,marketType,day,target,coveredEnd:day,refs:[],knownAt:0}),v=>{if(v.target>=target)return false;v.target=target;});dayKeys.push(id);}
-   if(day+DAY<=this.now()-2*DAY&&day>=this.now()-this.bookDays*DAY-DAY){const id=`${input.instId}:${day}`;await this.mutate<BookJob>(this.key("book-job",id),()=>({revision:0,instId:input.instId,day,state:"queued"}),()=>false);bookKeys.push(id);}
+   if(input.includeBooks!==false&&day+DAY<=this.now()-2*DAY&&day>=this.now()-this.bookDays*DAY-DAY){const id=`${input.instId}:${day}`;await this.mutate<BookJob>(this.key("book-job",id),()=>({revision:0,instId:input.instId,day,state:"queued"}),()=>false);bookKeys.push(id);}
   }
   const priorityDays=[...dayKeys].sort((a,b)=>Number(b.slice(b.lastIndexOf(":")+1))-Number(a.slice(a.lastIndexOf(":")+1)));
   await this.mutate<Queue>(this.key("queue"),()=>({revision:0,days:[],books:[],markets:[]}),v=>{if(!v.markets.includes(input.instId)&&v.markets.length>=32)throw Error("Public history market capacity reached");
    const changed=!v.markets.includes(input.instId)||dayKeys.some(id=>!v.days.includes(id))||bookKeys.some(id=>!v.books.includes(id)),priorityChanged=input.priority!==false&&(JSON.stringify(v.priorityDays)!==JSON.stringify(priorityDays)||(v.priorityUntil??0)<this.now()+MINUTE);
-   const demandChanged=input.priority!==false&&(v.bookDemand?.[input.instId]??0)<this.now()+5*MINUTE;
+   const demandChanged=input.priority!==false&&input.includeBooks!==false&&(v.bookDemand?.[input.instId]??0)<this.now()+5*MINUTE;
    if(!changed&&!priorityChanged&&!demandChanged)return false;
    v.days=[...new Set([...v.days,...dayKeys])].slice(-32*46*2);v.books=[...new Set([...v.books,...bookKeys])].slice(-32*32);v.markets=[...new Set([...v.markets,input.instId])];
-   if(input.priority!==false){v.bookDemand={...v.bookDemand,[input.instId]:this.now()+15*MINUTE};v.requestedMarkets=[...(v.requestedMarkets??[]).filter(id=>id!==input.instId),input.instId].slice(-32);if(JSON.stringify(v.priorityDays)!==JSON.stringify(priorityDays))v.priorityCursor=0;v.priorityDays=priorityDays;v.priorityUntil=this.now()+5*MINUTE;}
+   if(demandChanged)v.bookDemand={...v.bookDemand,[input.instId]:this.now()+15*MINUTE};
+   if(input.priority!==false){v.requestedMarkets=[...(v.requestedMarkets??[]).filter(id=>id!==input.instId),input.instId].slice(-32);if(JSON.stringify(v.priorityDays)!==JSON.stringify(priorityDays))v.priorityCursor=0;v.priorityDays=priorityDays;v.priorityUntil=this.now()+5*MINUTE;}
   });
  }
  /** Seed usable UTC presets on startup/day rollover, without needing an open browser. */
@@ -114,35 +122,80 @@ export class TerminalMarketHistory{
  }
  private cacheChunk(id:string,chunk:Chunk,bytes:number){if(bytes>32000000)return;const previous=this.decoded.get(id);if(previous)this.decodedBytes-=previous.bytes;this.decoded.delete(id);while(this.decoded.size>=128||this.decodedBytes+bytes>32000000){const first=this.decoded.keys().next().value;if(first===undefined)break;this.decodedBytes-=this.decoded.get(first)!.bytes;this.decoded.delete(first);}this.decoded.set(id,{chunk,bytes});this.decodedBytes+=bytes;}
  private async saveChunk(chunk:Chunk){const raw=JSON.stringify(chunk),id=hash(raw);await this.storage.put(this.key("chunk",id),{sha256:id,gzip:gzipSync(raw).toString("base64")},this.ttl());this.cacheChunk(id,chunk,Buffer.byteLength(raw));return id;}
- private async saveChunks(chunk:Chunk){const refs:string[]=[];let bars:TerminalHistoryBar[]=[],bytes=0,hour=-1;const flush=async()=>{if(bars.length)refs.push(await this.saveChunk({...chunk,bars}));bars=[];bytes=0;};for(const bar of chunk.bars){const nextHour=Math.floor(bar.start/HOUR),size=Buffer.byteLength(JSON.stringify(bar));if(bars.length&&(nextHour!==hour||bytes+size>1000000))await flush();bars.push(bar);bytes+=size;hour=nextHour;}await flush();return refs;}
- private async chunk(id:string){const cached=this.decoded.get(id);if(cached){this.decoded.delete(id);this.decoded.set(id,cached);return cached.chunk;}const raw=await this.storage.get<{sha256:string;gzip:string}>(this.key("chunk",id));if(!raw)throw Error("Retained execution chunk expired or is missing");const text=gunzipSync(Buffer.from(raw.gzip,"base64"),{maxOutputLength:32000000}).toString("utf8");if(raw.sha256!==id||hash(text)!==id)throw Error("Retained execution chunk failed integrity validation");const chunk=JSON.parse(text) as Chunk;this.cacheChunk(id,chunk,Buffer.byteLength(text));return chunk;}
- private async compactDay(key:string,state:DayState,token:string){if(state.work||state.coveredEnd<state.day+DAY||state.refs.length<=24)return;const sourceRefs=[...state.refs],chunks:Chunk[]=[];for(const ref of sourceRefs)chunks.push(await this.chunk(ref));const step=Math.max(...chunks.map(c=>c.step)),bars=new Map<number,TerminalHistoryBar>();for(const chunk of chunks)for(const bar of chunk.bars){const old=bars.get(bar.start);bars.set(bar.start,{...mergeTotals(old??null,bar),start:bar.start,end:bar.end,rows:mergeRows([...(old?.rows??[]),...bar.rows],step)});}await this.assertLease(token);const refs=await this.saveChunks({step,bars:[...bars.values()].sort((a,b)=>a.start-b.start),knownAt:state.knownAt,hashes:[...new Set(chunks.flatMap(c=>c.hashes))]});await this.mutate<DayState>(key,()=>state,v=>{if(v.work||JSON.stringify(v.refs)!==JSON.stringify(sourceRefs))throw Error("Completed history changed before compaction");v.refs=refs;},this.ttl(),token);}
+ private async saveChunks(chunk:Chunk,ownerDay:string){const refs:string[]=[];let bars:TerminalHistoryBar[]=[],bytes=0,hour=-1;const flush=async()=>{if(bars.length)refs.push(await this.saveChunk({...chunk,bars,ownerDay}));bars=[];bytes=0;};for(const bar of chunk.bars){const nextHour=Math.floor(bar.start/HOUR),size=Buffer.byteLength(JSON.stringify(bar));if(bars.length&&(nextHour!==hour||bytes+size>1000000))await flush();bars.push(bar);bytes+=size;hour=nextHour;}await flush();return refs;}
+ private readMany<T>(keys:readonly string[]){
+  return this.storage.getMany?.<T>(keys)??Promise.all(keys.map(key=>this.storage.get<T>(key)));
+ }
+ private async chunks(ids:readonly string[]){
+  const result:Chunk[]=[];
+  for(let i=0;i<ids.length;i+=16){
+   const batch=ids.slice(i,i+16),cached=new Map<string,Chunk>();
+   for(const id of batch){
+    const entry=this.decoded.get(id);
+    if(entry){this.decoded.delete(id);this.decoded.set(id,entry);cached.set(id,entry.chunk);}
+   }
+   const missing=[...new Set(batch.filter(id=>!cached.has(id)))];
+   const values=missing.length?await this.readMany<{sha256:string;gzip:string}>(missing.map(id=>this.key("chunk",id))):[];
+   for(const [index,id] of missing.entries()){
+    const raw=values[index];
+    if(!raw)throw Error("Retained execution chunk expired or is missing");
+    const text=gunzipSync(Buffer.from(raw.gzip,"base64"),{maxOutputLength:32000000}).toString("utf8");
+    if(raw.sha256!==id||hash(text)!==id)throw Error("Retained execution chunk failed integrity validation");
+    const chunk=JSON.parse(text) as Chunk;
+    this.cacheChunk(id,chunk,Buffer.byteLength(text));cached.set(id,chunk);
+   }
+   for(const id of batch)result.push(cached.get(id)!);
+  }
+  return result;
+ }
+ private async compactDay(key:string,state:DayState,token:string){
+  if(state.work||state.coveredEnd<state.day+DAY||state.refs.length<=24)return;
+  const sourceRefs=[...state.refs],chunks=await this.chunks(sourceRefs);
+  const step=Math.max(...chunks.map(c=>c.step)),bars=new Map<number,TerminalHistoryBar>();
+  for(const chunk of chunks)for(const bar of chunk.bars){
+   const old=bars.get(bar.start);
+   bars.set(bar.start,{...mergeTotals(old??null,bar),start:bar.start,end:bar.end,rows:mergeRows([...(old?.rows??[]),...bar.rows],step)});
+  }
+  await this.assertLease(token);
+  const refs=await this.saveChunks({step,bars:[...bars.values()].sort((a,b)=>a.start-b.start),knownAt:state.knownAt,hashes:[...new Set(chunks.flatMap(c=>c.hashes))]},key);
+  await this.mutate<DayState>(key,()=>state,v=>{if(v.work||JSON.stringify(v.refs)!==JSON.stringify(sourceRefs))throw Error("Completed history changed before compaction");v.refs=refs;},this.ttl(),token);
+
+  // The new index is durable before any source key's expiry changes. An old
+  // reader has an hour to finish. Unscoped legacy chunks keep their original
+  // TTL because their identity may have been shared across sessions.
+  const kept=new Set(refs);
+  const superseded=[...new Set(sourceRefs.filter((id,index)=>chunks[index].ownerDay===key&&!kept.has(id)))];
+  if(superseded.length)try{await this.storage.shortenExpiry?.(superseded.map(id=>this.key("chunk",id)),3600);}catch{/* Existing expiry remains safe if cleanup fails. */}
+ }
  private async collectDay(id:string,maxPages:number,token:string){
   const key=this.key("day",id),old=await this.storage.get<DayState>(key);if(!old||old.retryAt&&old.retryAt>this.now()||!old.work&&old.coveredEnd>=old.target)return false;
   const work=old.work??{start:old.coveredEnd,end:old.target,refs:[],pages:0};
-  await this.mutate<DayState>(key,()=>old,v=>{v.work??=structuredClone(work);},this.ttl(),token);
+  if(!old.work)await this.mutate<DayState>(key,()=>old,v=>{if(v.work)return false;v.work=structuredClone(work);},this.ttl(),token);
   const instId=old.instId+(old.marketType==="perpetual"?"-SWAP":"");let result:OkxHistoryBatch;
   try{
    if(!work.cursor&&!work.refs.length&&work.end-work.start===DAY&&work.end<=this.now()-2*DAY){try{result=await(this.options.tradeArchive??(input=>loadOkxSessionTradeArchive(this.client,{...input,now:this.now})) )({instId,start:work.start,end:work.end});}catch{result=await(this.options.fetchTrades??(input=>this.client.fetchBatch(input)))({instId,start:work.start,end:work.end,maxPages});}}
    else result=await(this.options.fetchTrades??(input=>this.client.fetchBatch(input)))({instId,start:work.start,end:work.end,afterId:work.cursor,afterAt:work.oldest,maxPages});
    if(!result.reachedStart&&!result.nextAfterId)throw Error("Missing resumable history cursor");
-   await this.assertLease(token);const chunk=aggregate(result.trades),refs=result.trades.length?await this.saveChunks({...chunk,knownAt:result.knownAt,hashes:result.pageHashes}):[];
+   await this.assertLease(token);const chunk=aggregate(result.trades),refs=result.trades.length?await this.saveChunks({...chunk,knownAt:result.knownAt,hashes:result.pageHashes},key):[];
    const saved=await this.mutate<DayState>(key,()=>old,v=>{if(v.work?.cursor!==work.cursor||v.work?.end!==work.end)throw Error("History checkpoint changed");for(const ref of refs)if(!v.work.refs.includes(ref))v.work.refs.push(ref);v.work.pages+=result.pages;v.work.oldest=result.oldestAt??result.trades[0]?.ts??v.work.oldest;v.work.cursor=result.nextAfterId;v.knownAt=result.knownAt;delete v.error;delete v.retryAt;
     if(result.reachedStart){v.refs.push(...v.work.refs);v.coveredEnd=v.work.end;delete v.work;}
    },this.ttl(),token);await this.compactDay(key,saved,token);return true;
   }catch(error){if(error instanceof HistoryLeaseLostError)throw error;await this.mutate<DayState>(key,()=>old,v=>{v.error=sourceFailure(error,"executions");v.retryAt=this.now()+60000;},this.ttl(),token);return false;}
  }
- async readSession(input:{instId:string;marketType:"spot"|"perpetual";start:number;end:number;barMs?:number;maxBars?:number}):Promise<TerminalSessionHistory>{
-  this.validate(input.instId,input.start,input.end);const chunks:Chunk[]=[],parts:TerminalHistoryInterval[]=[];let pages=0,knownAt=0,error:string|undefined;
-  for(let day=Math.floor(input.start/DAY)*DAY;day<input.end;day+=DAY){const state=await this.storage.get<DayState>(this.key("day",`${input.instId}:${input.marketType}:${day}`));if(!state)continue;
-   if(state.coveredEnd>day)parts.push({start:day,end:state.coveredEnd});if(state.work?.oldest!==undefined)parts.push({start:Math.max(state.work.start,state.work.oldest+1),end:state.work.end});
-   for(const ref of [...state.refs,...state.work?.refs??[]])chunks.push(await this.chunk(ref));pages+=state.work?.pages??0;knownAt=Math.max(knownAt,state.knownAt);error??=state.error;
+ async readSession(input:{instId:string;marketType:"spot"|"perpetual";start:number;end:number;barMs?:number;maxBars?:number;flowOnly?:boolean}):Promise<TerminalSessionHistory>{
+  this.validate(input.instId,input.start,input.end);const refs:string[]=[],parts:TerminalHistoryInterval[]=[],dayKeys:string[]=[];let pages=0,knownAt=0,error:string|undefined;
+  for(let day=Math.floor(input.start/DAY)*DAY;day<input.end;day+=DAY)dayKeys.push(this.key("day",`${input.instId}:${input.marketType}:${day}`));
+  for(let i=0;i<dayKeys.length;i+=8)for(const state of await this.readMany<DayState>(dayKeys.slice(i,i+8))){
+   if(!state)continue;
+   if(state.coveredEnd>state.day)parts.push({start:state.day,end:state.coveredEnd});if(state.work?.oldest!==undefined)parts.push({start:Math.max(state.work.start,state.work.oldest+1),end:state.work.end});
+   refs.push(...state.refs,...state.work?.refs??[]);pages+=state.work?.pages??0;knownAt=Math.max(knownAt,state.knownAt);error??=state.error;
   }
+  const chunks=await this.chunks(refs);
   const covered=intervals(parts,input.start,input.end),gaps=missing(covered,input.start,input.end),complete=!gaps.length,step=chunks.reduce((n,c)=>Math.max(n,c.step),0)||1;
   if(input.barMs!==undefined&&(!Number.isSafeInteger(input.barMs)||input.barMs<MINUTE||input.barMs%MINUTE)||input.maxBars!==undefined&&(!Number.isSafeInteger(input.maxBars)||input.maxBars<1||input.maxBars>4096))throw Error("Choose bounded whole-minute session display bars");
   const requestedBar=Math.max(MINUTE,input.barMs??MINUTE),barMs=requestedBar*Math.max(1,Math.ceil((input.end-input.start)/requestedBar/(input.maxBars??512))),bars=new Map<number,TerminalHistoryBar>();
-  for(const chunk of chunks)for(const bar of chunk.bars){if(bar.start<input.start||bar.end>input.end)continue;const start=input.start+Math.floor((bar.start-input.start)/barMs)*barMs,old=bars.get(start),totals=mergeTotals(old??null,bar);bars.set(start,{...totals,start,end:Math.min(start+barMs,input.end),rows:[...(old?.rows??[]),...bar.rows]});}
-  const selected=[...bars.values()].sort((a,b)=>a.start-b.start);let totals:TerminalHistoryTotals|null=null;const rows:TerminalHistoryRow[]=[];for(const bar of selected){bar.rows=mergeRows(bar.rows,step);totals=mergeTotals(totals,bar);for(const row of bar.rows)rows.push(row);}
+  for(const chunk of chunks)for(const bar of chunk.bars){if(bar.start<input.start||bar.end>input.end)continue;const start=input.start+Math.floor((bar.start-input.start)/barMs)*barMs,old=bars.get(start),totals=mergeTotals(old??null,bar),rows=old?.rows??[];if(!input.flowOnly)for(const row of bar.rows)rows.push(row);bars.set(start,{...totals,start,end:Math.min(start+barMs,input.end),rows});}
+  const selected=[...bars.values()].sort((a,b)=>a.start-b.start);let totals:TerminalHistoryTotals|null=null;const rows:TerminalHistoryRow[]=[];for(const bar of selected){totals=mergeTotals(totals,bar);if(!input.flowOnly){bar.rows=mergeRows(bar.rows,step);for(const row of bar.rows)rows.push(row);}}
   return{version:"terminal-session-history-v1",instId:input.instId,marketType:input.marketType,quantityUnit:input.marketType==="spot"?"base":"contracts",source:"okx-retained-executions",requestedStart:input.start,requestedEnd:input.end,knownAt,status:complete?"available":totals?"partial":"collecting",priceStep:step,complete,intervals:covered,gaps,totals,rows:mergeRows(rows,step),bars:selected,barMs,proofHashes:[...new Set(chunks.flatMap(c=>c.hashes))],backfill:{state:complete?"complete":error?"failed":"backfilling",pages,message:complete?"Every requested execution interval is retained.":error??"Background collection is filling this session. Uncollected intervals remain unknown."}};
  }
  private validateBook(instId:string,frame:TerminalBookHistoryFrame){

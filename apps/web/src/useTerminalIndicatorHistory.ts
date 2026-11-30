@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {TerminalSessionHistory,TerminalMarketTools,TerminalFlowTool} from "@pulse/domain";
 import {terminalRequest,type TerminalMarket} from "./terminalClient";
 import {terminalHistoryDefaults,terminalSessionEvidenceMatches} from "./terminalHistorySelection";
@@ -35,7 +35,11 @@ export function useTerminalIndicatorHistory(source:TerminalMarket|null,token:str
     const history=await terminalRequest<History>("history/session?"+params,{token,signal:controller.signal});
     if(!terminalSessionEvidenceMatches(history,selected))throw Error("Indicator history did not match the selected market and timeframe.");
     if(!closed)setState({key,history,error:"",loading:false});
-   }catch(error){if(!closed)setState(previous=>({key,history:previous.key===key?previous.history:null,error:error instanceof Error?error.message:"Indicator history unavailable",loading:false}));}
+   }catch(error){
+    if(closed)return;
+    setState(previous=>({key,history:previous.key===key?previous.history:null,error:error instanceof Error?error.message:"Indicator history unavailable",loading:false}));
+    throw error;
+   }
   };
   const poll=startTerminalPolling(load,60_000);
   return()=>{closed=true;controller.abort();poll.stop();};
@@ -45,8 +49,13 @@ export function useTerminalIndicatorHistory(source:TerminalMarket|null,token:str
  // An incomplete historical bucket must not replace a usable current tape.
  // 32 complete bars support the built-in twenty-bar rolling studies; custom
  // studies with longer warm-up continue to show their exact missing inputs.
- const usable=terminalFlowWarmupBars(flow)>=32;
- const market=source&&history&&usable?{...source,observedAt:history.observedAt,tools:{...source.tools,...history.tools},evidenceSnapshotId:history.evidenceSnapshotId??source.evidenceSnapshotId}:source;
- const note=usable?"Retained execution history. These study bars use their own printed interval; the primary price candles keep the selected timeframe.":state.key===key&&state.error?`Retained execution history could not load: ${state.error}. Showing only the captured execution sample.`:state.key===key&&state.loading?"Loading retained execution history. The captured execution sample remains visible.":"The retained session does not yet contain 32 contiguous complete study bars. Showing the captured execution sample; its times and interval are printed below.";
+ const retainedBars=terminalFlowWarmupBars(flow);
+ const capturedFlow=stream==="spot"?source?.tools.flow:source?.tools.perpetualFlow;
+ const usable=retainedBars>=32||retainedBars>0&&!(capturedFlow?.displayPoints??capturedFlow?.points)?.length;
+ // The chart publishes study outputs to its parent. Preserve the identity of
+ // the exact source binding across parent renders to avoid recomputing it in
+ // a render/effect loop after retained history arrives.
+ const market=useMemo(()=>source&&history&&usable?{...source,observedAt:history.observedAt,tools:{...source.tools,...history.tools},evidenceSnapshotId:history.evidenceSnapshotId??source.evidenceSnapshotId}:source,[source,history,usable]);
+ const note=usable?"Retained execution history. These study bars use their own printed interval; the primary price candles keep the selected timeframe.":state.key===key&&state.error?`Retained execution history could not load: ${state.error}. Showing only the captured execution sample.`:state.key===key&&state.loading?"Loading retained execution history. The captured execution sample remains visible.":"Retained execution coverage is still filling. The captured execution sample and its interval are shown below.";
  return{market,note};
 }

@@ -23,14 +23,15 @@ export function createTerminalHistoryRoutes(runtime:TerminalRuntime,getHistory:(
   if(input.evidenceSnapshotId){base=await runtime.store.storage.read<TerminalInspectionEvidence>(runtime.store.key("evidence",`${owner}:${input.evidenceSnapshotId}`));if(!base||base.instId!==input.instId||base.timeframe!==input.timeframe)return res.status(409).json({error:"The reviewed tool capture expired or does not match this market. Refresh evidence and retry.",code:"terminal_history_evidence_expired"});}
   let history:TerminalMarketHistory;try{history=getHistory();}catch{return res.status(503).json({error:"Durable market-history storage is unavailable",code:"terminal_history_storage"});}
   try{
-   await history.ensure({instId:input.instId,start:window.start,end:window.end});
+   await history.ensure({instId:input.instId,start:window.start,end:window.end,includeBooks:input.purpose!=="indicators"});
    // Indicator warm-up needs more than the 17 daily bars in a mid-month
    // weekly execution view. These are separately labelled, real execution
    // bars, not primary OHLCV candles or inferred buy/sell quantities.
    const indicatorBarMs={"15m":60_000,"1H":300_000,"4H":900_000,"1Dutc":3_600_000,"1Wutc":14_400_000}[input.timeframe];
-   const frame=terminalFrameProfile(input.timeframe),request={instId:input.instId,start:window.start,end:window.end,barMs:input.purpose==="indicators"?indicatorBarMs:candleTimeframeMs(frame.execution),...(input.purpose==="indicators"?{maxBars:1024}:{})};
+   const flowOnly=input.purpose==="indicators";
+   const frame=terminalFrameProfile(input.timeframe),request={instId:input.instId,start:window.start,end:window.end,barMs:flowOnly?indicatorBarMs:candleTimeframeMs(frame.execution),...(flowOnly?{maxBars:1024,flowOnly}:{})};
    const [session,perpetualSession]=await Promise.all([history.readSession({...request,marketType:"spot"}),history.readSession({...request,marketType:"perpetual"})]);
-   const spot=terminalToolsFromSession(session,input.timeframe),perpetual=terminalToolsFromSession(perpetualSession,input.timeframe),tools={...spot,perpetualFlow:{...perpetual.flow,id:"perpetual-flow",label:"Futures session flow"}};
+   const spot=terminalToolsFromSession(session,input.timeframe,{flowOnly}),perpetual=terminalToolsFromSession(perpetualSession,input.timeframe,{flowOnly}),tools={...spot,perpetualFlow:{...perpetual.flow,id:"perpetual-flow",label:"Futures session flow"}};
    let evidenceSnapshotId:string|undefined,setupVersionId:string|undefined;
    if(base){
     // Flow-only reads must not retain another copy of every monthly footprint

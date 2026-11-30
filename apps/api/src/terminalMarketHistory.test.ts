@@ -35,7 +35,10 @@ function emptyBatch(knownAt:number):OkxHistoryBatch{return{trades:[],knownAt,rea
 function frame(ts:number,knownAt:number):TerminalBookHistoryFrame{return{ts,knownAt,bids:[{price:100,size:2}],asks:[{price:102,size:3}]};}
 class CountingStorage extends MemoryTerminalHistoryStorage{
  chunkReads=0;bookWrites=0;writes=0;
+ shortened:string[]=[];batches:number[]=[];
  override async get<T>(key:string){if(key.includes(":chunk:"))this.chunkReads++;return super.get<T>(key);}
+ async getMany<T>(keys:readonly string[]){this.batches.push(keys.length);return Promise.all(keys.map(key=>this.get<T>(key)));}
+ override async shortenExpiry(keys:readonly string[],ttl:number){this.shortened.push(...keys);return super.shortenExpiry(keys,ttl);}
  override async cas(...args:Parameters<MemoryTerminalHistoryStorage["cas"]>){this.writes++;if(args[0].includes(":book-hour:"))this.bookWrites++;return super.cas(...args);}
 }
 
@@ -84,7 +87,7 @@ test("resumed history passes the oldest clock and same-millisecond trade IDs det
 });
 
 test("completed-day compaction preserves quantities while restart reads use bounded cached shards",async()=>{
- const now=day+fullDay+minute,storage=new CountingStorage(()=>now);let nextId=33;
+ let now=day+fullDay+minute;const storage=new CountingStorage(()=>now);let nextId=33;
  const fetchTrades=async(input:{instId:string;start:number;end:number}):Promise<OkxHistoryBatch>=>{
   if(input.instId!=="BTC-USDT"||input.start!==day||input.end!==day+fullDay)return emptyBatch(now);
   const id=nextId--;return{trades:[{id:String(id),ts:day+(id-1)*minute+1000,price:100+id,size:1,side:"buy"}],knownAt:now,reachedStart:id===1,nextAfterId:String(id),pages:1,pageHashes:[sha],oldestAt:id===1?day-1:day+(id-1)*minute+1000};
@@ -94,7 +97,13 @@ test("completed-day compaction preserves quantities while restart reads use boun
  for(let cycle=0;cycle<140&&nextId>0;cycle++)await history.collect({instId:"BTC-USDT",maxJobs:1});
  assert.equal(nextId,0);storage.chunkReads=0;const restarted=new TerminalMarketHistory(options),result=await restarted.readSession({instId:"BTC-USDT",marketType:"spot",start:day,end:day+fullDay});
  assert.equal(result.complete,true);assert.equal(result.totals?.trades,33);assert.equal(result.totals?.buy,33);assert.equal(result.totals?.open,101);assert.equal(result.totals?.close,133);assert.ok(storage.chunkReads<=2,"33 backwards pages compact into one retained hour shard");
+ assert.ok(storage.batches.length&&Math.max(...storage.batches)<=16);
  const reads=storage.chunkReads;await restarted.readSession({instId:"BTC-USDT",marketType:"spot",start:day,end:day+fullDay});assert.equal(storage.chunkReads,reads,"decoded immutable chunks are reused");
+ assert.equal(storage.shortened.length,33);
+ assert.ok(await storage.get(storage.shortened[0]),"in-flight readers can finish during the grace period");
+ now+=3600*1000+1;
+ assert.equal(await storage.get(storage.shortened[0]),null);
+ assert.deepEqual(await new TerminalMarketHistory(options).readSession({instId:"BTC-USDT",marketType:"spot",start:day,end:day+fullDay}),result);
 });
 
 test("custom session bars stay inside the requested window and source clocks do not refresh on reads",async()=>{
@@ -116,6 +125,17 @@ test("ensuring an unchanged public window is idempotent and a future minute is n
  const storage=new CountingStorage(()=>end),history=new TerminalMarketHistory({storage,now:()=>end,namespace:"ensure-idempotent"});
  await history.ensure({instId:"BTC-USDT",start:day,end});const writes=storage.writes;await history.ensure({instId:"BTC-USDT",start:day,end});assert.equal(storage.writes,writes);
  const early=new TerminalMarketHistory({storage,now:()=>end-1000});await assert.rejects(early.ensure({instId:"BTC-USDT",start:day,end}),/whole UTC minutes/);
+});
+
+test("indicator requests queue executions without opening book backfill or live depth demand",async()=>{
+ const now=day+4*fullDay,ns="indicator-read:terminal-public-history:v1",storage=new MemoryTerminalHistoryStorage(()=>now);
+ const history=new TerminalMarketHistory({storage,now:()=>now,namespace:"indicator-read",bookDemandOnly:true});
+ await history.ensure({instId:"BTC-USDT",start:day,end:day+fullDay,includeBooks:false});
+ const queue=await storage.get<{days:string[];books:string[];bookDemand?:Record<string,number>}>(ns+":queue:");
+ assert.equal(queue?.days.length,2);
+ assert.deepEqual(queue?.books,[]);
+ assert.equal(queue?.bookDemand,undefined);
+ assert.equal((await history.collectLiveBooks()).inactive,true);
 });
 
 test("retained decimal price rows do not fall one tick below their exact grid during reaggregation",async()=>{

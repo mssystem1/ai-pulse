@@ -33,7 +33,7 @@ function profile(rows:TerminalHistoryRow[],totals:NonNullable<TerminalSessionHis
 /** Consume exact execution aggregates, not artificial prints reconstructed from
  * candles or bin midpoints. The profile can be developing while missing time
  * stays explicit; only fully covered sessions enter the complete flow schema. */
-export function terminalToolsFromSession(history:TerminalSessionHistory,timeframe:string):Pick<TerminalMarketTools,"value"|"flow">{
+export function terminalToolsFromSession(history:TerminalSessionHistory,timeframe:string,options:{flowOnly?:boolean}={}):Pick<TerminalMarketTools,"value"|"flow">{
  const {requestedStart:start,requestedEnd:end,knownAt,totals}=history,frame=terminalFrameProfile(timeframe);
  // The requested session can extend beyond the last collector observation.
  // Missing time remains a gap; it is not a reason to discard the usable prefix
@@ -46,17 +46,21 @@ export function terminalToolsFromSession(history:TerminalSessionHistory,timefram
  const meta={source:history.source,knownAt,windowStart:start,windowEnd:end,status:covered?"available" as const:totals?"partial" as const:"unavailable" as const,units:history.quantityUnit,reason:covered?undefined:history.backfill.message??"Session collection is incomplete. Gaps remain unknown.",coverage:totals?{requestedStart:start,requestedEnd:end,capturedStart:intervals[0]?.start??start,capturedEnd:intervals.at(-1)?.end??start,firstTradeAt:totals.firstTradeAt,lastTradeAt:totals.lastTradeAt,tradeCount:totals.trades,completeRequestedWindow:covered,completeCapturedInterval:covered,horizon:"selected-session"}:undefined};
  const value:TerminalMarketTools["value"]={...meta,id:"value",label:"Session VWAP & value"},flow:TerminalMarketTools["flow"]={...meta,id:"flow",label:"Session executed flow",marketType:history.marketType,points:[],missingIntervals:history.gaps.map(({start,end})=>({start,end}))};
  if(!totals){if(history.rows.length||history.bars.length)throw Error("Retained execution rows require their exact totals");return{value,flow};}
- validateTotals(totals,start,end);validateRows(history.rows,totals,history.priceStep);
+ validateTotals(totals,start,end);if(!options.flowOnly)validateRows(history.rows,totals,history.priceStep);
  for(const [index,bar]of history.bars.entries()){
   if(![bar.start,bar.end].every(Number.isSafeInteger)||bar.end<=bar.start||bar.start>=end||bar.end<=start||bar.end>end||index>0&&bar.start<history.bars[index-1].end)throw Error("Retained execution bars are outside the selected session or overlap");
-  validateTotals(bar,Math.max(start,bar.start),bar.end);validateRows(bar.rows,bar,history.priceStep);
+  validateTotals(bar,Math.max(start,bar.start),bar.end);if(!options.flowOnly)validateRows(bar.rows,bar,history.priceStep);
  }
  for(const key of ["buy","sell","notional","squaredNotional","trades"]as const){const sum=history.bars.reduce((n,bar)=>n+bar[key],0);if(key==="trades"?sum!==totals[key]:!near(sum,totals[key]))throw Error("Retained execution bars do not reconcile with session totals");}
  const first=history.bars[0],last=history.bars.at(-1)!;
  if(!first||!last||!near(first.open,totals.open)||!near(last.close,totals.close)||!near(Math.min(...history.bars.map(bar=>bar.low)),totals.low)||!near(Math.max(...history.bars.map(bar=>bar.high)),totals.high)||first.firstTradeAt!==totals.firstTradeAt||last.lastTradeAt!==totals.lastTradeAt)throw Error("Retained session OHLC and trade clocks do not reconcile with execution bars");
+ if(covered&&(!history.proofHashes?.length||history.proofHashes.some(hash=>!/^[a-f0-9]{64}$/.test(hash))))throw Error("A complete retained session requires its source proofs");
+ let cvd=0;flow.buy=round(totals.buy);flow.sell=round(totals.sell);flow.delta=round(totals.buy-totals.sell);flow.displayBucketMs=history.barMs;
+ flow.displayPoints=history.bars.map(bar=>({ts:Math.max(start,bar.start),end:bar.end,buy:round(bar.buy),sell:round(bar.sell),delta:round(bar.buy-bar.sell),cvd:round(cvd+=bar.buy-bar.sell),priceOpen:bar.open,priceHigh:bar.high,priceLow:bar.low,priceClose:bar.close,tradeCount:bar.trades}));
+ flow.points=flow.displayPoints.map(({ts,buy,sell,delta,cvd})=>({ts,buy,sell,delta,cvd}));
+ if(options.flowOnly)return{value,flow};
  const combinedRows=rebin(history.bars.flatMap(bar=>bar.rows),history.priceStep);
  if(combinedRows.length!==history.rows.length||combinedRows.some((row,i)=>!near(row.low,history.rows[i].low)||!near(row.high,history.rows[i].high)||!near(row.buy,history.rows[i].buy)||!near(row.sell,history.rows[i].sell)||row.trades!==history.rows[i].trades))throw Error("Retained session profile does not reconcile with execution bars");
- if(covered&&(!history.proofHashes?.length||history.proofHashes.some(hash=>!/^[a-f0-9]{64}$/.test(hash))))throw Error("A complete retained session requires its source proofs");
  const volume=totals.buy+totals.sell,vwap=totals.notional/volume,sigma=totals.high===totals.low?0:Math.sqrt(Math.max(0,totals.squaredNotional/volume-vwap*vwap));
  const low=history.rows[0].low,high=history.rows.at(-1)!.high,step=history.priceStep*Math.max(1,10**Math.ceil(Math.log10(Math.max(1,(high-low)/180/history.priceStep))));
  const p=profile(history.rows,totals,step,start,end,knownAt,frame.execution);if(!p)return{value,flow};
@@ -64,7 +68,5 @@ export function terminalToolsFromSession(history:TerminalSessionHistory,timefram
  const execMs=candleTimeframeMs(frame.execution),footprints:GlobalOrderFlow["footprints"]=history.bars.filter(bar=>bar.start>=start&&bar.end<=end&&bar.end-bar.start===execMs&&bar.start%execMs===0&&terminalCovered(intervals,bar.start,bar.end)&&!history.gaps.some(gap=>gap.start<bar.end&&gap.end>bar.start)).slice(-32).flatMap(bar=>{const p=profile(bar.rows,bar,step,bar.start,bar.end,knownAt,frame.execution);return p?[{start:bar.start,end:bar.end,knownAt,open:p.open,high:p.high,low:p.low,close:p.close,buy:p.buy,sell:p.sell,volume:p.volume,delta:p.delta,trades:p.trades,rows:p.rows}]:[];});
  value.sessionFootprints=footprints;
  if(covered&&history.proofHashes?.length)value.orderFlow=GlobalOrderFlowSchema.parse({version:"trade-flow-v1",source:history.source,instId:history.instId,priceCurrency:history.instId.split("-")[1],marketType:history.marketType,quantityUnit:history.quantityUnit,capturedAt:new Date(knownAt).toISOString(),coverage:{start,end,knownAt,complete:true,sha256:history.proofHashes},profile:p,footprints});
- let cvd=0;flow.buy=round(totals.buy);flow.sell=round(totals.sell);flow.delta=round(totals.buy-totals.sell);flow.displayBucketMs=history.barMs;
- flow.displayPoints=history.bars.map(bar=>({ts:Math.max(start,bar.start),end:bar.end,buy:round(bar.buy),sell:round(bar.sell),delta:round(bar.buy-bar.sell),cvd:round(cvd+=bar.buy-bar.sell),priceOpen:bar.open,priceHigh:bar.high,priceLow:bar.low,priceClose:bar.close,tradeCount:bar.trades}));
- flow.points=flow.displayPoints.map(({ts,buy,sell,delta,cvd})=>({ts,buy,sell,delta,cvd}));return{value,flow};
+ return{value,flow};
 }

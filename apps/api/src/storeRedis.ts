@@ -1,5 +1,11 @@
 import { kvCircuitStatus, runKvCommand, type KvConnection } from "./resilientKv.js";
 
+function decodeValue<T>(raw: unknown): T | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string") { try { return JSON.parse(raw) as T; } catch { /* plain Redis string */ } }
+  return raw as T;
+}
+
 /** The small command surface used by jobs, report metadata and Arc budgets.
  * Raw trading/pass callers keep raw Redis strings; these stores use JSON values.
  * Keys and serialization stay compatible with the existing Upstash data. */
@@ -14,10 +20,13 @@ export class StoreRedis {
   /** Passive transport status: catalog reads must not spend another Redis command. */
   status() { return kvCircuitStatus(Date.now(), this.connection); }
   async get<T>(key: string): Promise<T | null> {
-    const raw = await this.command(["GET", key]);
-    if (raw === null || raw === undefined) return null;
-    if (typeof raw === "string") { try { return JSON.parse(raw) as T; } catch { /* plain Redis string */ } }
-    return raw as T;
+    return decodeValue<T>(await this.command(["GET", key]));
+  }
+  async getMany<T>(keys: readonly string[]): Promise<(T | null)[]> {
+    if (!keys.length) return [];
+    const raw = await this.command(["MGET", ...keys]);
+    if (!Array.isArray(raw) || raw.length !== keys.length) throw new Error("Redis returned an incomplete batch");
+    return raw.map(decodeValue<T>);
   }
   async set(key: string, value: unknown, options?: { ex?: number; nx?: boolean }) {
     const encoded = typeof value === "string" ? value : JSON.stringify(value);
