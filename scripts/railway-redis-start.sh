@@ -66,7 +66,9 @@ fi
 setpriv --reuid redis --regid redis --clear-groups /bin/sh -ec \
   'test -r "$1" && test -w "$1" && test -x "$1"' sh "$data"
 cd "$data"
+# Keep the append-only log compact while there is still room to rewrite it.
 exec docker-entrypoint.sh redis-server \
   --requirepass "$REDIS_PASSWORD" \
-  --save 60 1 --appendonly yes --appendfsync everysec \
+  --save 900 1 --appendonly yes --appendfsync everysec \
+  --auto-aof-rewrite-percentage 25 \
   --maxmemory-policy noeviction --dir "$data"
