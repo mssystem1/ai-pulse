@@ -1,12 +1,14 @@
 import {createHash} from "node:crypto";
-import {inflateRawSync} from "node:zlib";
+import {Readable} from "node:stream";
+import {createInflateRaw,inflateRawSync} from "node:zlib";
 import type {MarketTradeCapture,MarketTradePrint} from "./orderFlow.js";
 
 const DAY=86_400_000,OFFSET=8*3_600_000;
 const HEADER=["instrument_name","trade_id","side","price","size","created_time","source"];
 const decimal=/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const checksumTable=Uint32Array.from({length:256},(_,i)=>{for(let n=0;n<8;n++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i>>>0;});
-function crc32(bytes:Uint8Array){let crc=0xffffffff;for(const b of bytes)crc=checksumTable[(crc^b)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
+function updateCrc(crc:number,bytes:Uint8Array){for(const b of bytes)crc=checksumTable[(crc^b)&255]^(crc>>>8);return crc;}
+function crc32(bytes:Uint8Array){return (updateCrc(0xffffffff,bytes)^0xffffffff)>>>0;}
 function identity(instId:string){if(!/^[A-Z0-9]{1,20}-[A-Z0-9]{1,12}$/.test(instId))throw Error("Trade archive requires an exact Spot instrument");}
 function dateWindow(date:string){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error("Invalid archive date");
@@ -23,7 +25,7 @@ export function latestCompleteOkxUtcTradeDay(now:number){
 }
 
 /** One bounded CSV member; never extracts a filename onto the filesystem. */
-function unzipTradeCsv(bytes:Buffer,maxOutputBytes:number){
+function tradeZipMember(bytes:Buffer,maxOutputBytes:number){
   let end=-1;for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65_557);i--)if(bytes.readUInt32LE(i)===0x06054b50&&i+22+bytes.readUInt16LE(i+20)===bytes.length){end=i;break;}
   if(end<0||bytes.readUInt16LE(end+4)||bytes.readUInt16LE(end+6)||bytes.readUInt16LE(end+8)!==1||bytes.readUInt16LE(end+10)!==1)throw Error("Trade archive must contain one ordinary ZIP member");
   const size=bytes.readUInt32LE(end+12),offset=bytes.readUInt32LE(end+16);
@@ -34,9 +36,7 @@ function unzipTradeCsv(bytes:Buffer,maxOutputBytes:number){
   if(!/^[A-Za-z0-9_.-]+\.csv$/.test(name)||bytes.readUInt16LE(local+8)!==method||bytes.readUInt16LE(local+6)!==flags)throw Error("Invalid trade ZIP member");
   const localName=bytes.readUInt16LE(local+26),localExtra=bytes.readUInt16LE(local+28),start=local+30+localName+localExtra;
   if(start+compressed>offset||bytes.subarray(local+30,local+30+localName).toString("utf8")!==name)throw Error("Invalid trade ZIP data bounds");
-  const packed=bytes.subarray(start,start+compressed),csv=method===8?inflateRawSync(packed,{maxOutputLength:maxOutputBytes}):packed;
-  if(csv.length!==expanded||crc32(csv)!==crc)throw Error("Trade ZIP CRC or size mismatch");
-  return {csv,name};
+  return {packed:bytes.subarray(start,start+compressed),name,method,expanded,crc};
 }
 function columns(line:string){
   const fields:string[]=[];let value="",quoted=false,closed=false;
@@ -49,25 +49,81 @@ function columns(line:string){
   if(quoted)throw Error("Unterminated trade CSV quotation");fields.push(value);return fields;
 }
 export type OkxTradeArchiveProof={date:string;start:number;end:number;filename:string;sha256:string;bytes:number;crcVerified:true;rows:number;firstId:string;lastId:string;firstTs:number;lastTs:number;capturedAt:string;url?:string};
-export function decodeOkxTradeArchive(bytes:Buffer,input:{instId:string;date:string;capturedAt:string;start?:number;end?:number;maxOutputBytes?:number;maxRows?:number}){
+type TradeArchiveInput={instId:string;date:string;capturedAt:string;start?:number;end?:number;maxOutputBytes?:number;maxRows?:number};
+function tradeCsvReader(bytes:Buffer,input:TradeArchiveInput,visit:(print:MarketTradePrint)=>void){
   if(!/^[A-Z0-9]{1,20}-[A-Z0-9]{1,12}(-SWAP)?$/.test(input.instId))throw Error("Trade archive requires an exact instrument");const window=dateWindow(input.date),knownAt=Date.parse(input.capturedAt),from=input.start??window.start,to=input.end??window.end;
   if(!Number.isSafeInteger(knownAt)||knownAt<window.end||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from)throw Error("Unavailable trade archive window");
   const maxBytes=input.maxOutputBytes??128_000_000,maxRows=input.maxRows??1_500_000;
   if(!Number.isSafeInteger(maxBytes)||maxBytes<1||!Number.isSafeInteger(maxRows)||maxRows<1)throw Error("Invalid trade decoder bounds");
-  const {csv,name}=unzipTradeCsv(bytes,maxBytes),decoder=new TextDecoder("utf-8",{fatal:true}),trades:MarketTradePrint[]=[];
-  let position=0,lineNumber=0,count=0,previousId:bigint|null=null,previousTs=-1,firstId="",lastId="",firstTs=-1;
-  while(position<csv.length){
-    const newline=csv.indexOf(10,position),end=newline<0?csv.length:newline;if(end-position>1024)throw Error("Trade CSV record exceeds bound");
-    let line=decoder.decode(csv.subarray(position,end));position=end+1;if(line.endsWith("\r"))line=line.slice(0,-1);if(lineNumber++===0){if(line.charCodeAt(0)===0xfeff)line=line.slice(1);if(JSON.stringify(columns(line))!==JSON.stringify(HEADER))throw Error("Unexpected trade CSV header");continue;}
-    if(!line)continue;const row=columns(line);if(row.length!==7||row[0]!==input.instId||!/^\d+$/.test(row[1])||!/^\d+$/.test(row[5])||!decimal.test(row[3])||!decimal.test(row[4])||!["buy","sell"].includes(row[2]))throw Error("Invalid trade CSV identity or fields");
+  const member=tradeZipMember(bytes,maxBytes),decoder=new TextDecoder("utf-8",{fatal:true});
+  let lineNumber=0,count=0,previousId:bigint|null=null,previousTs=-1,firstId="",lastId="",firstTs=-1;
+  function record(raw:Buffer){
+    if(raw.length>1024)throw Error("Trade CSV record exceeds bound");
+    let line=decoder.decode(raw);
+    if(line.endsWith("\r"))line=line.slice(0,-1);
+    if(lineNumber++===0){
+      if(line.charCodeAt(0)===0xfeff)line=line.slice(1);
+      if(JSON.stringify(columns(line))!==JSON.stringify(HEADER))throw Error("Unexpected trade CSV header");
+      return;
+    }
+    if(!line)return;
+    const row=line.includes('"')?columns(line):line.split(",");
+    if(row.length!==7||row[0]!==input.instId||!/^\d+$/.test(row[1])||!/^\d+$/.test(row[5])||!decimal.test(row[3])||!decimal.test(row[4])||!["buy","sell"].includes(row[2]))throw Error("Invalid trade CSV identity or fields");
     const id=BigInt(row[1]),ts=Number(row[5]),price=Number(row[3]),size=Number(row[4]);
     if(!Number.isSafeInteger(ts)||ts<window.start||ts>=window.end||ts<previousTs||previousId!==null&&id!==previousId+1n||!Number.isFinite(price)||price<=0||!Number.isFinite(size)||size<=0)throw Error("Incomplete or invalid trade archive chronology");
     if(++count>maxRows)throw Error("Trade archive row bound exceeded");if(!firstId){firstId=row[1];firstTs=ts;}lastId=row[1];previousId=id;previousTs=ts;
-    if(ts>=from&&ts<to)trades.push(Object.freeze({id:row[1],ts,price,size,side:row[2] as "buy"|"sell"}));
+    if(ts>=from&&ts<to)visit({id:row[1],ts,price,size,side:row[2] as "buy"|"sell"});
   }
-  if(!count)throw Error("Empty trade archive");
-  const proof:OkxTradeArchiveProof={date:input.date,...window,filename:name,sha256:createHash("sha256").update(bytes).digest("hex"),bytes:bytes.length,crcVerified:true,rows:count,firstId,lastId,firstTs,lastTs:previousTs,capturedAt:input.capturedAt};
-  return {trades,proof};
+  function records(csv:Buffer){
+    let start=0;
+    for(let newline=csv.indexOf(10);newline>=0;newline=csv.indexOf(10,start)){
+      record(csv.subarray(start,newline));
+      start=newline+1;
+    }
+    return csv.subarray(start);
+  }
+  function finish():OkxTradeArchiveProof{
+    if(!count)throw Error("Empty trade archive");
+    return {date:input.date,...window,filename:member.name,sha256:createHash("sha256").update(bytes).digest("hex"),bytes:bytes.length,crcVerified:true,rows:count,firstId,lastId,firstTs,lastTs:previousTs,capturedAt:input.capturedAt};
+  }
+  return {member,record,records,finish};
+}
+
+export function decodeOkxTradeArchive(bytes:Buffer,input:TradeArchiveInput){
+  const trades:MarketTradePrint[]=[];
+  const reader=tradeCsvReader(bytes,input,trade=>trades.push(Object.freeze(trade)));
+  const {packed,method,expanded,crc}=reader.member;
+  const csv=method===8?inflateRawSync(packed,{maxOutputLength:expanded}):packed;
+  if(csv.length!==expanded||crc32(csv)!==crc)throw Error("Trade ZIP CRC or size mismatch");
+  const tail=reader.records(csv);
+  if(tail.length)reader.record(tail);
+  return {trades,proof:reader.finish()};
+}
+
+/** Visit bounded CSV chunks. Commit derived data only after the returned proof
+ * verifies the exact expanded byte count and CRC of the complete member. */
+export async function scanOkxTradeZip(bytes:Buffer,input:TradeArchiveInput,visit:(print:MarketTradePrint)=>void){
+  const reader=tradeCsvReader(bytes,input,visit);
+  const {packed,method,expanded,crc}=reader.member;
+  const blocks=function*(){for(let from=0;from<packed.length;from+=64*1024)yield packed.subarray(from,from+64*1024);};
+  const source=Readable.from(blocks());
+  const stream=method===8?source.pipe(createInflateRaw()):source;
+  let tail:Buffer=Buffer.alloc(0),size=0,checksum=0xffffffff;
+  try{
+    for await(const part of stream as AsyncIterable<Buffer>){
+      size+=part.length;
+      if(size>expanded)throw Error("Trade ZIP CRC or size mismatch");
+      checksum=updateCrc(checksum,part);
+      tail=reader.records(tail.length?Buffer.concat([tail,part]):part);
+      if(tail.length>1024)throw Error("Trade CSV record exceeds bound");
+    }
+    if(size!==expanded||((checksum^0xffffffff)>>>0)!==crc)throw Error("Trade ZIP CRC or size mismatch");
+    if(tail.length)reader.record(tail);
+    return reader.finish();
+  }finally{
+    stream.destroy();
+    source.destroy();
+  }
 }
 
 export type OkxTradeArchiveResult={capture:MarketTradeCapture;archives:OkxTradeArchiveProof[]};

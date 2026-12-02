@@ -2,7 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {gzipSync,gunzipSync} from "node:zlib";
 import type {AppConfig} from "@pulse/config";
 import type {TerminalHistoryBar,TerminalHistoryTotals,TerminalHistoryRow,TerminalHistoryInterval,TerminalSessionHistory,TerminalLiquidityHistory,TerminalBookHistoryFrame} from "@pulse/domain";
-import {OkxTradeHistoryClient,loadOkxBookArchive,loadOkxSessionTradeArchive,type OkxHistoryBatch,type MarketTradePrint} from "@pulse/market";
+import {OkxTradeHistoryClient,loadOkxBookArchive,scanOkxSessionTradeArchive,type OkxHistoryBatch,type MarketTradePrint} from "@pulse/market";
 import {StoreRedis} from "./storeRedis.js";
 const DAY=86400000,HOUR=3600000,MINUTE=60000;
 type Revisioned={revision:number};
@@ -38,11 +38,11 @@ class RedisTerminalHistoryStorage implements TerminalHistoryStorage{
 }
 type Chunk={step:number;bars:TerminalHistoryBar[];knownAt:number;hashes:string[];ownerDay?:string};
 type Work={start:number;end:number;cursor?:string;refs:string[];oldest?:number;pages:number};
-type DayState=Revisioned&{instId:string;marketType:"spot"|"perpetual";day:number;target:number;coveredEnd:number;refs:string[];work?:Work;retryAt?:number;error?:string;knownAt:number};
+type DayState=Revisioned&{instId:string;marketType:"spot"|"perpetual";day:number;target:number;coveredEnd:number;refs:string[];work?:Work;retryAt?:number;archiveRetryAt?:number;error?:string;knownAt:number};
 type BookHour=Revisioned&{frames:TerminalBookHistoryFrame[];source:string};
 type Queue=Revisioned&{days:string[];books:string[];markets:string[];bookDemand?:Record<string,number>;requestedMarkets?:string[];priorityDays?:string[];priorityCursor?:number;priorityUntil?:number;cursor?:number;bookCursor?:number;marketCursor?:number;liveBookCursor?:number;phaseCursor?:number};
 type BookJob=Revisioned&{instId:string;day:number;state:"queued"|"complete"|"failed";retryAt?:number;error?:string;hash?:string;gaps?:{start:number;end:number;reason:string}[];knownAt?:number};
-type Options={storage:TerminalHistoryStorage;namespace?:string;now?:()=>number;client?:OkxTradeHistoryClient;fetchTrades?:(input:{instId:string;start:number;end:number;afterId?:string;afterAt?:number;maxPages?:number})=>Promise<OkxHistoryBatch>;fetchBook?:(instId:string,depth:number)=>Promise<TerminalBookHistoryFrame>;tradeArchive?:(input:{instId:string;start:number;end:number})=>Promise<OkxHistoryBatch>;bookArchive?:(input:{instId:string;date:string;sampleMs:number;depth:number})=>Promise<{frames:TerminalBookHistoryFrame[];gaps:{start:number;end:number;reason:string}[];sha256?:string}>;retentionDays?:number;bookRetentionDays?:number;sampleMs?:number;depth?:number;maxPages?:number;markets?:string[];bookDemandOnly?:boolean};
+type Options={storage:TerminalHistoryStorage;namespace?:string;now?:()=>number;client?:OkxTradeHistoryClient;fetchTrades?:(input:{instId:string;start:number;end:number;afterId?:string;afterAt?:number;maxPages?:number})=>Promise<OkxHistoryBatch>;fetchBook?:(instId:string,depth:number)=>Promise<TerminalBookHistoryFrame>;tradeArchive?:(input:{instId:string;start:number;end:number})=>Promise<OkxHistoryBatch & {coveredEnd?:number}>;bookArchive?:(input:{instId:string;date:string;sampleMs:number;depth:number})=>Promise<{frames:TerminalBookHistoryFrame[];gaps:{start:number;end:number;reason:string}[];sha256?:string}>;retentionDays?:number;bookRetentionDays?:number;sampleMs?:number;depth?:number;maxPages?:number;markets?:string[];bookDemandOnly?:boolean};
 const round=(n:number)=>Number(n.toPrecision(14)),hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 const priceIndex=(price:number,step:number)=>{const q=price/step,nearest=Math.round(q);return Math.abs(q-nearest)<=8*Number.EPSILON*Math.max(1,Math.abs(q))?nearest:Math.floor(q);};
 const exact=(id:string)=>/^[A-Z0-9]{2,20}-(USDT|USDC|USD)$/.test(id);
@@ -59,11 +59,46 @@ function mergeTotals(a:TerminalHistoryTotals|null,b:TerminalHistoryTotals):Termi
  if(!a)return{...b};const first=a.firstTradeAt<b.firstTradeAt||a.firstTradeAt===b.firstTradeAt&&BigInt(a.firstTradeId??"0")<=BigInt(b.firstTradeId??"0")?a:b,last=a.lastTradeAt>b.lastTradeAt||a.lastTradeAt===b.lastTradeAt&&BigInt(a.lastTradeId??"0")>=BigInt(b.lastTradeId??"0")?a:b;return{buy:a.buy+b.buy,sell:a.sell+b.sell,trades:a.trades+b.trades,notional:a.notional+b.notional,squaredNotional:a.squaredNotional+b.squaredNotional,open:first.open,close:last.close,high:Math.max(a.high,b.high),low:Math.min(a.low,b.low),firstTradeAt:first.firstTradeAt,lastTradeAt:last.lastTradeAt,firstTradeId:first.firstTradeId,lastTradeId:last.lastTradeId};
 }
 function mergeRows(rows:TerminalHistoryRow[],step:number){const map=new Map<number,TerminalHistoryRow>();for(const r of rows){const key=priceIndex(r.low,step),old=map.get(key)??{low:round(key*step),high:round((key+1)*step),buy:0,sell:0,trades:0};old.buy+=r.buy;old.sell+=r.sell;old.trades+=r.trades;map.set(key,old);}return[...map.values()].sort((a,b)=>a.low-b.low);}
-function aggregate(trades:readonly MarketTradePrint[],step?:number):Chunk{
- const size=step??10**Math.ceil(Math.log10((trades[0]?.price??1)*1e-4)),bars=new Map<number,TerminalHistoryBar>(),priceRows=new Map<number,Map<number,TerminalHistoryRow>>();
- for(const t of trades){const at=Math.floor(t.ts/MINUTE)*MINUTE,prior=bars.get(at),single={buy:t.side==="buy"?t.size:0,sell:t.side==="sell"?t.size:0,trades:1,notional:t.price*t.size,squaredNotional:t.price*t.price*t.size,open:t.price,high:t.price,low:t.price,close:t.price,firstTradeAt:t.ts,lastTradeAt:t.ts,firstTradeId:t.id,lastTradeId:t.id},totals=mergeTotals(prior??null,single),low=round(priceIndex(t.price,size)*size),rows=priceRows.get(at)??new Map<number,TerminalHistoryRow>(),row=rows.get(low)??{low,high:round(low+size),buy:0,sell:0,trades:0};row.buy+=single.buy;row.sell+=single.sell;row.trades++;rows.set(low,row);priceRows.set(at,rows);bars.set(at,{...totals,start:at,end:at+MINUTE,rows:[]});}
- for(const bar of bars.values())bar.rows=[...priceRows.get(bar.start)!.values()].sort((a,b)=>a.low-b.low);
- return{step:size,bars:[...bars.values()].sort((a,b)=>a.start-b.start),knownAt:0,hashes:[]};
+function aggregateTrades(maximumRows=Infinity){
+ const bars=new Map<number,{bar:TerminalHistoryBar;rows:Map<number,TerminalHistoryRow>}>();
+ let step:number|undefined,priceRowCount=0;
+ return {
+  add(t:MarketTradePrint){
+   step??=10**Math.ceil(Math.log10(t.price*1e-4));
+   const start=Math.floor(t.ts/MINUTE)*MINUTE;
+   let entry=bars.get(start);
+   if(!entry){
+    entry={bar:{start,end:start+MINUTE,buy:0,sell:0,trades:0,notional:0,squaredNotional:0,open:t.price,high:t.price,low:t.price,close:t.price,firstTradeAt:t.ts,lastTradeAt:t.ts,firstTradeId:t.id,lastTradeId:t.id,rows:[]},rows:new Map()};
+    bars.set(start,entry);
+   }
+   const {bar,rows}=entry,index=priceIndex(t.price,step);
+   let row=rows.get(index);
+   if(!row){
+    if(++priceRowCount>maximumRows)throw Error("Trade archive price-row bound exceeded");
+    const low=round(index*step);
+    row={low,high:round(low+step),buy:0,sell:0,trades:0};
+    rows.set(index,row);
+   }
+   bar[t.side]+=t.size;
+   row[t.side]+=t.size;
+   row.trades++;
+   bar.trades++;
+   bar.notional+=t.price*t.size;
+   bar.squaredNotional+=t.price*t.price*t.size;
+   bar.low=Math.min(bar.low,t.price);
+   bar.high=Math.max(bar.high,t.price);
+   if(t.ts<bar.firstTradeAt||t.ts===bar.firstTradeAt&&t.id!==bar.firstTradeId&&BigInt(t.id)<BigInt(bar.firstTradeId!)){
+    bar.firstTradeAt=t.ts;bar.firstTradeId=t.id;bar.open=t.price;
+   }
+   if(t.ts>bar.lastTradeAt||t.ts===bar.lastTradeAt&&t.id!==bar.lastTradeId&&BigInt(t.id)>BigInt(bar.lastTradeId!)){
+    bar.lastTradeAt=t.ts;bar.lastTradeId=t.id;bar.close=t.price;
+   }
+  },
+  finish(knownAt:number,hashes:string[]):Chunk{
+   const selected=[...bars.values()].sort((a,b)=>a.bar.start-b.bar.start);
+   return {step:step??0.0001,bars:selected.map(({bar,rows})=>({...bar,rows:[...rows.values()].sort((a,b)=>a.low-b.low)})),knownAt,hashes};
+  }
+ };
 }
 function intervals(parts:TerminalHistoryInterval[],start:number,end:number){const merged:TerminalHistoryInterval[]=[];for(const p of parts.map(p=>({start:Math.max(start,p.start),end:Math.min(end,p.end)})).filter(p=>p.end>p.start).sort((a,b)=>a.start-b.start)){const last=merged.at(-1);if(last&&p.start<=last.end)last.end=Math.max(last.end,p.end);else merged.push({...p});}return merged;}
 function missing(parts:TerminalHistoryInterval[],start:number,end:number){let cursor=start;const gaps:{start:number;end:number;reason:string}[]=[];for(const p of parts){if(p.start>cursor)gaps.push({start:cursor,end:p.start,reason:"Executed history is still being backfilled"});cursor=Math.max(cursor,p.end);}if(cursor<end)gaps.push({start:cursor,end,reason:"Executed history is still being backfilled"});return gaps;}
@@ -163,20 +198,90 @@ export class TerminalMarketHistory{
   // The new index is durable before any source key's expiry changes. An old
   // reader has an hour to finish. Unscoped legacy chunks keep their original
   // TTL because their identity may have been shared across sessions.
-  const kept=new Set(refs);
-  const superseded=[...new Set(sourceRefs.filter((id,index)=>chunks[index].ownerDay===key&&!kept.has(id)))];
+  await this.retireChunks(sourceRefs.filter((_,index)=>chunks[index].ownerDay===key),refs);
+ }
+ private async retireChunks(previous:string[],replacement:string[]){
+  const kept=new Set(replacement);
+  const superseded=[...new Set(previous.filter(id=>!kept.has(id)))];
   if(superseded.length)try{await this.storage.shortenExpiry?.(superseded.map(id=>this.key("chunk",id)),3600);}catch{/* Existing expiry remains safe if cleanup fails. */}
  }
+ private async reconcileArchive(key:string,refs:string[],archive:Chunk,token:string){
+  const bars=new Map(archive.bars.map(bar=>[bar.start,bar]));
+  const owned:string[]=[];
+  const near=(a:number,b:number)=>Math.abs(a-b)<=Math.max(1e-12,1e-9*Math.max(Math.abs(a),Math.abs(b)));
+  for(let offset=0;offset<refs.length;offset+=16){
+   await this.assertLease(token);
+   const batch=refs.slice(offset,offset+16),previous=await this.chunks(batch);
+   for(const [index,chunk] of previous.entries()){
+    for(const retained of chunk.bars){
+     const official=bars.get(retained.start);
+     if(!official||official.end!==retained.end||retained.firstTradeAt<official.firstTradeAt||
+      retained.lastTradeAt>official.lastTradeAt||retained.trades>official.trades||
+      retained.firstTradeId&&BigInt(retained.firstTradeId)<BigInt(official.firstTradeId!)||
+      retained.lastTradeId&&BigInt(retained.lastTradeId)>BigInt(official.lastTradeId!))throw Error("Trade archive does not reconcile with retained executions");
+     if(retained.trades===official.trades&&
+      (retained.firstTradeAt!==official.firstTradeAt||retained.lastTradeAt!==official.lastTradeAt||
+       retained.open!==official.open||retained.high!==official.high||retained.low!==official.low||retained.close!==official.close||
+       !near(retained.buy,official.buy)||!near(retained.sell,official.sell)||
+       !near(retained.notional,official.notional)||!near(retained.squaredNotional,official.squaredNotional)))throw Error("Trade archive changes a retained complete minute");
+    }
+    if(chunk.ownerDay===key)owned.push(batch[index]);
+   }
+  }
+  return owned;
+ }
+ private async collectArchive(key:string,old:DayState,instId:string,token:string){
+  const start=old.day,end=start+DAY,aggregate=aggregateTrades(250000);
+  const input={instId,start,end};
+  let evidence:{coveredEnd:number;knownAt:number;pageHashes:string[]};
+  if(this.options.tradeArchive){
+   const result=await this.options.tradeArchive(input);
+   if(!result.reachedStart)throw Error("Trade archive does not cover its exact window");
+   for(const trade of result.trades)aggregate.add(trade);
+   evidence={coveredEnd:result.coveredEnd??end,knownAt:result.knownAt,pageHashes:result.pageHashes};
+  }else{
+   evidence=await scanOkxSessionTradeArchive(this.client,{...input,now:this.now,extendBeyond:old.coveredEnd,
+    fetchImpl:this.client.options.fetchImpl},trade=>aggregate.add(trade));
+  }
+  const {coveredEnd,knownAt,pageHashes}=evidence;
+  const preserveWork=old.work&&old.work.end>coveredEnd;
+  if(coveredEnd<=old.coveredEnd||coveredEnd>end||coveredEnd%MINUTE||knownAt<coveredEnd||
+   preserveWork&&old.work!.refs.length&&(old.work!.oldest??-1)<coveredEnd)throw Error("Trade archive cannot replace the current checkpoint safely");
+  const chunk=aggregate.finish(knownAt,pageHashes);
+  const previous=[...new Set([...old.refs,...(preserveWork?[]:old.work?.refs??[])])];
+  const owned=await this.reconcileArchive(key,previous,chunk,token);
+  await this.assertLease(token);
+  const refs=await this.saveChunks(chunk,key);
+  await this.mutate<DayState>(key,()=>old,v=>{
+   if(v.revision!==old.revision)throw Error("History checkpoint changed before archive collection");
+   v.coveredEnd=coveredEnd;v.knownAt=Math.max(v.knownAt,knownAt);v.refs=refs;
+   if(preserveWork)v.work={...old.work!,start:coveredEnd};
+   else delete v.work;
+   delete v.error;delete v.retryAt;
+   if(coveredEnd===end)delete v.archiveRetryAt;
+   else v.archiveRetryAt=this.now()+6*HOUR;
+  },this.ttl(),token);
+  await this.retireChunks(owned,refs);
+ }
  private async collectDay(id:string,maxPages:number,token:string){
-  const key=this.key("day",id),old=await this.storage.get<DayState>(key);if(!old||old.retryAt&&old.retryAt>this.now()||!old.work&&old.coveredEnd>=old.target)return false;
+  const key=this.key("day",id),old=await this.storage.get<DayState>(key);if(!old||!old.work&&old.coveredEnd>=old.target)return false;
+  const instId=old.instId+(old.marketType==="perpetual"?"-SWAP":"");
+  if(old.target===old.day+DAY&&old.target<=this.now()&&(old.archiveRetryAt??0)<=this.now()){
+   try{await this.collectArchive(key,old,instId,token);return true;}
+   catch(error){
+    if(error instanceof HistoryLeaseLostError)throw error;
+    await this.mutate<DayState>(key,()=>old,v=>{v.archiveRetryAt=this.now()+6*HOUR;},this.ttl(),token);
+   }
+  }
+  if(old.retryAt&&old.retryAt>this.now())return false;
   const work=old.work??{start:old.coveredEnd,end:old.target,refs:[],pages:0};
   if(!old.work)await this.mutate<DayState>(key,()=>old,v=>{if(v.work)return false;v.work=structuredClone(work);},this.ttl(),token);
-  const instId=old.instId+(old.marketType==="perpetual"?"-SWAP":"");let result:OkxHistoryBatch;
   try{
-   if(!work.cursor&&!work.refs.length&&work.end-work.start===DAY&&work.end<=this.now()-2*DAY){try{result=await(this.options.tradeArchive??(input=>loadOkxSessionTradeArchive(this.client,{...input,now:this.now})) )({instId,start:work.start,end:work.end});}catch{result=await(this.options.fetchTrades??(input=>this.client.fetchBatch(input)))({instId,start:work.start,end:work.end,maxPages});}}
-   else result=await(this.options.fetchTrades??(input=>this.client.fetchBatch(input)))({instId,start:work.start,end:work.end,afterId:work.cursor,afterAt:work.oldest,maxPages});
+   const result=await(this.options.fetchTrades??(input=>this.client.fetchBatch(input)))({instId,start:work.start,end:work.end,afterId:work.cursor,afterAt:work.oldest,maxPages});
    if(!result.reachedStart&&!result.nextAfterId)throw Error("Missing resumable history cursor");
-   await this.assertLease(token);const chunk=aggregate(result.trades),refs=result.trades.length?await this.saveChunks({...chunk,knownAt:result.knownAt,hashes:result.pageHashes},key):[];
+   await this.assertLease(token);
+   const aggregate=aggregateTrades();for(const trade of result.trades)aggregate.add(trade);
+   const refs=result.trades.length?await this.saveChunks(aggregate.finish(result.knownAt,result.pageHashes),key):[];
    const saved=await this.mutate<DayState>(key,()=>old,v=>{if(v.work?.cursor!==work.cursor||v.work?.end!==work.end)throw Error("History checkpoint changed");for(const ref of refs)if(!v.work.refs.includes(ref))v.work.refs.push(ref);v.work.pages+=result.pages;v.work.oldest=result.oldestAt??result.trades[0]?.ts??v.work.oldest;v.work.cursor=result.nextAfterId;v.knownAt=result.knownAt;delete v.error;delete v.retryAt;
     if(result.reachedStart){v.refs.push(...v.work.refs);v.coveredEnd=v.work.end;delete v.work;}
    },this.ttl(),token);await this.compactDay(key,saved,token);return true;

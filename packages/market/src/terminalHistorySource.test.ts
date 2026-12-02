@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {gzipSync} from "node:zlib";
-import {OkxTradeHistoryClient,decodeOkxBookArchive,loadOkxBookArchive,loadOkxSessionTradeArchive} from "./terminalHistorySource.js";
+import {deflateRawSync,gzipSync} from "node:zlib";
+import {OkxTradeHistoryClient,decodeOkxBookArchive,loadOkxBookArchive,loadOkxSessionTradeArchive,scanOkxSessionTradeArchive} from "./terminalHistorySource.js";
 const day=Date.UTC(2026,10,1),now=day+4*86400000;
 const trade=(id:number,ts:number)=>({instId:"BTC-USDT",tradeId:String(id),ts:String(ts),px:"100.25",sz:"2",side:"buy"});
 test("timestamp seek then ID pages retain executions sharing the same millisecond and resume exact cursors",async()=>{
@@ -100,12 +100,13 @@ test("archive gzip CRC is verified at EOF and corrupt compressed history is neve
  await assert.rejects(loadOkxBookArchive(clientFor([catalogue("4")]),{instId:"BTC-USDT",date:"2026-11-01",now:()=>now,fetchImpl:async()=>new Response(corrupt)}),/check|CRC|incorrect/i);
  let calls=0;await assert.rejects(loadOkxBookArchive(clientFor([catalogue("4")]),{instId:"BTC-USDT",date:"2026-11-01",now:()=>now-calls++,fetchImpl:async()=>new Response(compressed)}),/clock moved backward/);
 });
-function storedTradeZip(rows:[number,number][]){
+function storedTradeZip(rows:[number,number][],compress=false){
  const text="instrument_name,trade_id,side,price,size,created_time,source\n"+rows.map(([id,at])=>`BTC-USDT,${id},buy,100,2,${at},exchange`).join("\n")+"\n",bytes=Buffer.from(text),name=Buffer.from("trades.csv"),local=Buffer.alloc(30),central=Buffer.alloc(46),end=Buffer.alloc(22);let crc=0xffffffff;
  for(const b of bytes){crc^=b;for(let bit=0;bit<8;bit++)crc=crc&1?0xedb88320^(crc>>>1):crc>>>1;}crc=(crc^0xffffffff)>>>0;
- local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt32LE(crc,14);local.writeUInt32LE(bytes.length,18);local.writeUInt32LE(bytes.length,22);local.writeUInt16LE(name.length,26);
- central.writeUInt32LE(0x02014b50);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt32LE(crc,16);central.writeUInt32LE(bytes.length,20);central.writeUInt32LE(bytes.length,24);central.writeUInt16LE(name.length,28);
- end.writeUInt32LE(0x06054b50);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);end.writeUInt32LE(central.length+name.length,12);end.writeUInt32LE(local.length+name.length+bytes.length,16);return Buffer.concat([local,name,bytes,central,name,end]);
+ const packed=compress?deflateRawSync(bytes):bytes,method=compress?8:0;
+ local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(method,8);local.writeUInt32LE(crc,14);local.writeUInt32LE(packed.length,18);local.writeUInt32LE(bytes.length,22);local.writeUInt16LE(name.length,26);
+ central.writeUInt32LE(0x02014b50);central.writeUInt16LE(20,4);central.writeUInt16LE(20,6);central.writeUInt16LE(method,10);central.writeUInt32LE(crc,16);central.writeUInt32LE(packed.length,20);central.writeUInt32LE(bytes.length,24);central.writeUInt16LE(name.length,28);
+ end.writeUInt32LE(0x06054b50);end.writeUInt16LE(1,8);end.writeUInt16LE(1,10);end.writeUInt32LE(central.length+name.length,12);end.writeUInt32LE(local.length+name.length+packed.length,16);return Buffer.concat([local,name,packed,central,name,end]);
 }
 test("UTC day archive loading joins both UTC+8 files and validates even unselected boundary executions",async()=>{
  const catalogues=[catalogue("1"),catalogue("1",{},"2026-11-02")],first=storedTradeZip([[10,day-1],[11,day+1],[12,day+16*3600000-1]]),second=storedTradeZip([[13,day+16*3600000],[14,day+86400000-1],[15,day+86400000+1]]);
@@ -113,4 +114,19 @@ test("UTC day archive loading joins both UTC+8 files and validates even unselect
  assert.deepEqual(result.trades.map(t=>t.id),["11","12","13","14"]);assert.equal(result.pageHashes.length,2);assert.equal(result.reachedStart,true);
  part=0;const missing=storedTradeZip([[10,day-1]]),later=storedTradeZip([[12,day+16*3600000]]);
  await assert.rejects(loadOkxSessionTradeArchive(clientFor(catalogues),{instId:"BTC-USDT",start:day,end:day+86400000,now:()=>now,fetchImpl:async()=>new Response([missing,later][part++])}),/boundary has an execution gap/);
+});
+test("streamed trade archives yield an exact published prefix and reject corrupt expanded data",async()=>{
+ const catalogues=[catalogue("1"),[]],boundary=day+16*3600000;
+ const archive=storedTradeZip(Array.from({length:3200},(_,i)=>[i+10,day+i]),true);
+ const observed:string[]=[];
+ const input={instId:"BTC-USDT",start:day,end:day+86400000,extendBeyond:day,now:()=>now};
+ const result=await scanOkxSessionTradeArchive(clientFor(catalogues),{...input,fetchImpl:async()=>new Response(archive)},t=>observed.push(t.id));
+ assert.equal(result.coveredEnd,boundary);
+ assert.equal(result.pageHashes.length,1);
+ assert.equal(observed.length,3200);
+ assert.equal(observed.at(-1),"3209");
+ const corrupt=Buffer.from(archive);
+ corrupt[corrupt.readUInt32LE(corrupt.length-6)+16]^=1;
+ await assert.rejects(scanOkxSessionTradeArchive(clientFor(catalogues),{...input,fetchImpl:async()=>new Response(corrupt)},()=>{}),/CRC/);
+ await assert.rejects(scanOkxSessionTradeArchive(clientFor(catalogues),{...input,extendBeyond:boundary,fetchImpl:async()=>{throw Error("Unexpected repeated download");}},()=>{}),/No newly published/);
 });

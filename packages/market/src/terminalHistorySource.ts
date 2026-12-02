@@ -3,7 +3,7 @@ import {Readable} from "node:stream";
 import {createGunzip} from "node:zlib";
 import {decodeOkxTradePrint,type MarketTradePrint} from "./orderFlow.js";
 import {decodeOkxArchiveBookRecord,MarketOrderBook} from "./orderBook.js";
-import {decodeOkxTradeArchive,okxTradeArchiveDates} from "./okxTradeArchives.js";
+import {OkxTradeArchiveUnavailable,okxTradeArchiveDates,scanOkxTradeZip,type OkxTradeArchiveProof} from "./okxTradeArchives.js";
 const DAY=86400000;
 const valid=(id:string)=>/^[A-Z0-9]{2,20}-(USDT|USDC|USD)(-SWAP)?$/.test(id);
 export type OkxHistoryBatch={trades:MarketTradePrint[];knownAt:number;nextAfterId?:string;reachedStart:boolean;pages:number;pageHashes:string[];oldestAt?:number};
@@ -58,7 +58,8 @@ export class OkxTradeHistoryClient{
   const params=new URLSearchParams({module:input.module,instType:swap?"SWAP":"SPOT",dateAggrType:"daily",begin:String(at),end:String(at),[swap?"instFamilyList":"instIdList"]:swap?input.instId.slice(0,-5):input.instId});
   const {data}=await this.get("/api/v5/public/market-data-history?"+params),name=`${input.instId}-${input.module==="4"?"L2orderbook-400lv":"trades"}-${input.date}.${input.module==="4"?"tar.gz":"zip"}`;
   const groups=data.flatMap(item=>Array.isArray(item.details)?item.details:[]).filter((item:any)=>swap?item.instType==="SWAP"&&item.instFamily===input.instId.slice(0,-5):item.instId===input.instId&&item.instType==="SPOT").flatMap((item:any)=>Array.isArray(item.groupDetails)?item.groupDetails:[]);
-  const matches=groups.filter((group:any)=>group.filename===name);if(matches.length!==1)throw Error("The exact public archive is not yet available");
+  const matches=groups.filter((group:any)=>group.filename===name);if(!matches.length)throw new OkxTradeArchiveUnavailable("The exact public archive is not yet available");
+  if(matches.length!==1)throw Error("The exact public archive catalogue is ambiguous");
   const selected=matches[0],url=new URL(selected.url),size=Number(selected.sizeMB)*1048576;
   const expectedPath=input.module==="4"?`/cdn/okx/match/orderbook/pro/L2/400lv/daily/${input.date.replaceAll("-","")}/${name}`:`/cdn/okex/traderecords/trades/daily/${input.date.replaceAll("-","")}/${name}`,sourceAt=at-(input.module==="1"?8*3600000:0),stamp=Number(selected.dateTs??selected.dataTs);
   if(url.protocol!=="https:"||url.hostname!=="static.okx.com"||url.port||url.username||url.password||url.hash||url.pathname!==expectedPath||[...url.searchParams].some(([key,value])=>key!=="v"||!/^\d+$/.test(value))||stamp!==sourceAt||!Number.isFinite(size)||size<=0||size>160000000)throw Error("Invalid or oversized official archive");
@@ -121,19 +122,78 @@ export async function loadOkxBookArchive(client:OkxTradeHistoryClient,input:{ins
  try{const result=await decodeOkxBookArchive(decoded,{...input,knownAt:started}),knownAt=clock();if(!Number.isSafeInteger(knownAt)||knownAt<started)throw Error("Book archive capture clock moved backward");return{...result,knownAt,frames:result.frames.map(frame=>({...frame,knownAt})),sha256:hash.digest("hex"),bytes,url:file.url};}
  finally{source.destroy();unzip.destroy();}
 }
-export async function loadOkxSessionTradeArchive(client:OkxTradeHistoryClient,input:{instId:string;start:number;end:number;fetchImpl?:typeof fetch;now?:()=>number}){
- const clock=input.now??Date.now,started=clock();if(!valid(input.instId)||!Number.isSafeInteger(started)||input.end>started)throw Error("Trade archive window is not complete");
- const selected=new Map<string,MarketTradePrint>(),proofs:string[]=[];let lastId:bigint|null=null,priorProof:ReturnType<typeof decodeOkxTradeArchive>["proof"]|undefined,lastKnownAt=started;
- for(const date of okxTradeArchiveDates(input.start,input.end)){
-  const file=await client.archiveFile({instId:input.instId,date,module:"1"}),response=await(input.fetchImpl??fetch)(file.url,{redirect:"error",signal:AbortSignal.timeout(45000)});
-  if(!response.ok||!response.body||Number(response.headers.get("content-length"))>32000000){await response.body?.cancel();throw Error("Trade archive download exceeds bound or is unavailable");}
-  const chunks:Buffer[]=[];let bytes=0;const reader=response.body.getReader();
-  try{while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>32000000)throw Error("Trade archive download exceeds bound");chunks.push(Buffer.from(part.value));}}catch(error){await reader.cancel();throw error;}finally{reader.releaseLock();}
-  const knownAt=clock();if(!Number.isSafeInteger(knownAt)||knownAt<lastKnownAt)throw Error("Trade archive capture clock moved backward");lastKnownAt=knownAt;
-  const decoded=decodeOkxTradeArchive(Buffer.concat(chunks,bytes),{instId:input.instId,date,capturedAt:new Date(knownAt).toISOString(),start:input.start,end:input.end,maxRows:3000000,maxOutputBytes:256000000});
-  if(priorProof&&(priorProof.end!==decoded.proof.start||BigInt(decoded.proof.firstId)!==BigInt(priorProof.lastId)+1n||decoded.proof.firstTs<priorProof.lastTs))throw Error("Trade archive boundary has an execution gap");priorProof=decoded.proof;
-  proofs.push(decoded.proof.sha256);
-  for(const t of decoded.trades){if(selected.has(t.id)||lastId!==null&&BigInt(t.id)!==lastId+1n)throw Error("Trade archive boundary has an execution gap");selected.set(t.id,t);lastId=BigInt(t.id);}
+type TradeArchiveWindow={instId:string;start:number;end:number;fetchImpl?:typeof fetch;now?:()=>number;extendBeyond?:number};
+type TradeArchiveBounds={compressed:number;expanded:number;rows:number};
+
+async function downloadTradeZip(response:Response,estimatedBytes:number,limit:number){
+ const declared=Number(response.headers.get("content-length"));
+ if(!response.ok||!response.body||!Number.isSafeInteger(declared)||declared<0||declared>limit){
+  await response.body?.cancel();
+  throw Error("Trade archive download exceeds bound or is unavailable");
  }
- const knownAt=clock();if(!Number.isSafeInteger(knownAt)||knownAt<lastKnownAt)throw Error("Trade archive capture clock moved backward");return{trades:[...selected.values()],knownAt,pageHashes:proofs,reachedStart:true,pages:0} satisfies OkxHistoryBatch;
+ const data=Buffer.allocUnsafe(declared||Math.min(limit,Math.ceil(estimatedBytes)+65536));
+ let size=0;
+ const reader=response.body.getReader();
+ try{
+  while(true){
+   const part=await reader.read();
+   if(part.done)break;
+   if(size+part.value.byteLength>data.length)throw Error("Trade archive download exceeds bound");
+   data.set(part.value,size);
+   size+=part.value.byteLength;
+  }
+  if(declared&&size!==declared)throw Error("Truncated trade archive download");
+  return data.subarray(0,size);
+ }catch(error){
+  await reader.cancel().catch(()=>{});
+  throw error;
+ }finally{reader.releaseLock();}
+}
+
+async function scanTradeFiles(client:OkxTradeHistoryClient,input:TradeArchiveWindow,visit:(trade:MarketTradePrint)=>void,bounds:TradeArchiveBounds){
+ const clock=input.now??Date.now,started=clock();
+ if(!valid(input.instId)||!Number.isSafeInteger(started)||input.end>started)throw Error("Trade archive window is not complete");
+ const dates=okxTradeArchiveDates(input.start,input.end);
+ const files:Awaited<ReturnType<OkxTradeHistoryClient["archiveFile"]>>[]=[];
+ for(const date of dates){
+  try{files.push(await client.archiveFile({instId:input.instId,date,module:"1"}));}
+  catch(error){
+   if(error instanceof OkxTradeArchiveUnavailable&&input.extendBeyond!==undefined&&files.length)break;
+   throw error;
+  }
+ }
+ // Exchange trade files start at midnight UTC+8. A published first file
+ // can verify the UTC day's prefix while the next file is still pending.
+ const end=files.length===dates.length?input.end:Date.parse(dates[files.length]+"T00:00:00Z")-8*3600000;
+ if(end<=(input.extendBeyond??input.start))throw new OkxTradeArchiveUnavailable("No newly published trade archive coverage");
+ const pageHashes:string[]=[];
+ let prior:OkxTradeArchiveProof|undefined,lastKnownAt=started;
+ for(const file of files){
+  if(file.estimatedBytes>bounds.compressed)throw Error("Trade archive download exceeds bound");
+  const response=await(input.fetchImpl??fetch)(file.url,{redirect:"error",signal:AbortSignal.timeout(90000)});
+  const bytes=await downloadTradeZip(response,file.estimatedBytes,bounds.compressed);
+  const capturedAt=clock();
+  if(!Number.isSafeInteger(capturedAt)||capturedAt<lastKnownAt)throw Error("Trade archive capture clock moved backward");
+  lastKnownAt=capturedAt;
+  const proof=await scanOkxTradeZip(bytes,{instId:input.instId,date:file.date,capturedAt:new Date(capturedAt).toISOString(),
+   start:input.start,end,maxRows:bounds.rows,maxOutputBytes:bounds.expanded},visit);
+  if(prior&&(prior.end!==proof.start||BigInt(proof.firstId)!==BigInt(prior.lastId)+1n||proof.firstTs<prior.lastTs))throw Error("Trade archive boundary has an execution gap");
+  prior=proof;
+  pageHashes.push(proof.sha256);
+ }
+ const knownAt=clock();
+ if(!Number.isSafeInteger(knownAt)||knownAt<lastKnownAt)throw Error("Trade archive capture clock moved backward");
+ return {coveredEnd:end,knownAt,pageHashes};
+}
+
+/** Visit trades without retaining their inflated CSV or a day of trade objects. */
+export function scanOkxSessionTradeArchive(client:OkxTradeHistoryClient,input:TradeArchiveWindow,visit:(trade:MarketTradePrint)=>void){
+ return scanTradeFiles(client,input,visit,{compressed:80000000,expanded:900000000,rows:12000000});
+}
+
+export async function loadOkxSessionTradeArchive(client:OkxTradeHistoryClient,input:Omit<TradeArchiveWindow,"extendBeyond">){
+ const trades:MarketTradePrint[]=[];
+ const {knownAt,pageHashes}=await scanTradeFiles(client,input,trade=>trades.push(Object.freeze(trade)),
+  {compressed:32000000,expanded:256000000,rows:3000000});
+ return{trades,knownAt,pageHashes,reachedStart:true,pages:0} satisfies OkxHistoryBatch;
 }

@@ -42,6 +42,53 @@ class CountingStorage extends MemoryTerminalHistoryStorage{
  override async cas(...args:Parameters<MemoryTerminalHistoryStorage["cas"]>){this.writes++;if(args[0].includes(":book-hour:"))this.bookWrites++;return super.cas(...args);}
 }
 
+test("a published prefix preserves the live tail, then the full archive replaces the resumed day without double counting",async()=>{
+ const hour=60*minute,lateEnd=day+21*hour,prefix=day+16*hour;
+ let now=lateEnd,replayPages=0,full=false,conflict=false,archiveAttempts=0;
+ const early={id:"10",ts:day+minute,price:100,size:2,side:"buy"} as const;
+ const middle={id:"11",ts:day+17*hour,price:101,size:4,side:"sell"} as const;
+ const tail={id:"12",ts:day+20*hour,price:102,size:5,side:"buy"} as const;
+ const storage=new CountingStorage(()=>now);
+ const history=new TerminalMarketHistory({storage,now:()=>now,namespace:"archive-promotion",
+  fetchTrades:async(input)=>{
+   if(input.instId!=="BTC-USDT"||input.start>=day+fullDay)return emptyBatch(now);
+   if(++replayPages!==1)throw Error("Fixture API paused during archive promotion");
+   return {trades:[tail],knownAt:now,pages:1,pageHashes:[sha],reachedStart:false,oldestAt:tail.ts,nextAfterId:tail.id};
+  },
+  tradeArchive:async input=>{
+   if(input.instId!=="BTC-USDT")return emptyBatch(now);
+   archiveAttempts++;
+   return {...emptyBatch(now),trades:full?[early,middle,{...tail,size:conflict?50:tail.size}]:[early],coveredEnd:full?day+fullDay:prefix};
+  },
+ });
+ const ensure=(end:number)=>history.ensure({instId:"BTC-USDT",start:day,end,includeBooks:false});
+ const collect=()=>history.collect({instId:"BTC-USDT",maxJobs:8,captureBooks:false});
+ const read=(end:number)=>history.readSession({instId:"BTC-USDT",marketType:"spot",start:day,end});
+ await ensure(lateEnd);await collect();
+ assert.equal((await read(lateEnd)).totals?.trades,1);
+ now=day+fullDay+minute;
+ await ensure(day+fullDay);await collect();
+ const partial=await read(day+fullDay);
+ assert.deepEqual(partial.intervals,[{start:day,end:prefix},{start:tail.ts+1,end:lateEnd}]);
+ assert.equal(partial.totals?.trades,2);
+ assert.equal(archiveAttempts,1);
+ full=true;conflict=true;now+=6*hour;
+ await ensure(day+fullDay);await collect();
+ const preserved=await read(day+fullDay);
+ assert.deepEqual(preserved.intervals,partial.intervals);
+ assert.equal(preserved.totals?.buy,7);
+ assert.equal(storage.shortened.length,0,"A conflicting archive preserves the original chunks");
+ conflict=false;now+=6*hour;
+ await ensure(day+fullDay);await collect();
+ const complete=await read(day+fullDay);
+ assert.equal(archiveAttempts,3);
+ assert.equal(complete.complete,true);
+ assert.equal(complete.totals?.trades,3);
+ assert.equal(complete.totals?.buy,7);
+ assert.equal(complete.totals?.sell,4);
+ assert.equal(storage.shortened.length,2,"Both superseded chunks belong to the replaced day");
+});
+
 test("real book clock skew is bounded, invalid ladders fail, and display sample limits are exact",async()=>{
  const history=new TerminalMarketHistory({storage:new MemoryTerminalHistoryStorage(()=>end),now:()=>end});
  await history.appendBook("BTC-USDT",frame(end+4500,end));
