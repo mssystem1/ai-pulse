@@ -91,7 +91,7 @@ export async function terminalRequest<T>(path: string, options: { token?: string
   const deadline = setTimeout(() => controller.abort(new DOMException("Terminal request timed out. Retry this request.", "TimeoutError")), options.timeoutMs??(networkRoute ? 180_000 : 90_000));
   let response: Response, data: { error?: string; code?: string; doNotPayAgain?: boolean; transactionHash?: string; retryAfterSeconds?: number };
   try { response = await fetcher(`${API_BASE}${networkRoute ? `/${networkRoute}` : ""}/v1/terminal/${path.replace(/^\//, "")}`, {
-    method, headers: { Accept: /^\/?market\?/.test(path)?"application/json; pulse-entry-objective=1":"application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    method, headers: { Accept: /^\/?market\?/.test(path)?"application/json; pulse-entry-objective=1; pulse-primary-close=1":"application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: "no-store", referrerPolicy: "no-referrer", signal: controller.signal,
   });
     data = await response.json().catch(() => ({}));

@@ -48,33 +48,48 @@ function previousWeeklyIds(report:GlobalReport,workspace:TerminalWorkspace){
 export async function retainTerminalWeeklySetup(
   scope:GlobalScenarioScope,report:GlobalReport,workspace:TerminalWorkspace,store:GlobalScenarioStore,load=getHistoricalCandles,
 ):Promise<GlobalReport|null>{
-  if(!report.terminalSetup||report.snapshot.timeframe!=="1Wutc"||report.entryStudy?.status!=="available")return null;
+  if(!report.terminalSetup||report.snapshot.timeframe!=="1Wutc")return null;
   const {instId,source}=report.snapshot,asOf=Date.parse(report.snapshot.observedAt);
   const pointer=workspace.weeklySetupIds?.[instId];
-  const records=pointer?(await store.getMany(scope,[pointer])):await store.getMany(scope,previousWeeklyIds(report,workspace));
-  let record:GlobalScenarioRecord|undefined=records.filter(r=>r.boundPlan&&r.snapshot.definition.market===`${source}:${instId}`&&
-    r.snapshot.definition.timeframe==="1Wutc"&&r.snapshot.startedAt<=asOf&&r.snapshot.updatedAt<=asOf)
-    .sort((a,b)=>b.snapshot.startedAt-a.snapshot.startedAt)[0];
-  if(!record?.boundPlan)return null;
-  const outcome=record.snapshot.outcome;
-  const coarseAmbiguity=outcome?.kind==="ambiguous_bar"&&record.snapshot.events.some(event=>
-    event.at===outcome.at&&event.candleTs!==undefined&&event.at-event.candleTs>fiveMinutes);
-  if(coarseAmbiguity&&record.snapshot.definition.mode==="passive_limit"&&source==="okx-public-spot"){
-    const candles=await completeFiveMinutePath(record.snapshot.definition,instId,asOf,load).catch(()=>null);
-    if(candles){
-      const evidence:GlobalReport={...report,currentMarket:{source,frames:[{timeframe:"5m",candles:candles.map(c=>({...c,confirmed:true}))}]}};
-      const events=terminalPricePathEvents(evidence,record.snapshot.definition,asOf,report.snapshot.priceCurrency);
-      record=await store.refineAmbiguity(scope,record.snapshot.scenarioId,events,asOf)??record;
+  const matches=(r:GlobalScenarioRecord)=>r.boundPlan&&r.snapshot.definition.market===`${source}:${instId}`&&
+    r.snapshot.definition.timeframe==="1Wutc"&&r.snapshot.startedAt<=asOf&&r.snapshot.updatedAt<=asOf;
+  const active=(r:GlobalScenarioRecord)=>!isGlobalScenarioTerminal(r.snapshot)&&(r.snapshot.state==="entry_observed"||asOf<r.snapshot.expiresAt);
+  const pinned=pointer?(await store.getMany(scope,[pointer])).find(matches):undefined;
+  let record=pinned&&active(pinned)?pinned:undefined;
+  if(!record){
+    const ids=previousWeeklyIds(report,workspace).filter(id=>id!==pointer);
+    const candidates=[...(pinned?[pinned]:[]),...(await store.getMany(scope,ids)).filter(matches)].sort((a,b)=>b.snapshot.startedAt-a.snapshot.startedAt);
+    let uncertain:GlobalScenarioRecord|undefined,unentered:GlobalScenarioRecord|undefined;
+    for(let candidate of candidates){
+      const outcome=candidate.snapshot.outcome;
+      const coarseAmbiguity=outcome?.kind==="ambiguous_bar"&&candidate.snapshot.events.some(event=>
+        event.at===outcome.at&&event.candleTs!==undefined&&event.at-event.candleTs>fiveMinutes);
+      if(coarseAmbiguity&&candidate.snapshot.definition.mode==="passive_limit"&&source==="okx-public-spot"){
+        const definition=candidate.snapshot.definition;
+        const candles=await completeFiveMinutePath(definition,instId,asOf,load).catch(()=>null);
+        if(candles){
+          const evidence:GlobalReport={...report,currentMarket:{source,frames:[{timeframe:"5m",candles:candles.map(c=>({...c,confirmed:true}))}]}};
+          const events=terminalPricePathEvents(evidence,definition,asOf,report.snapshot.priceCurrency);
+          candidate=await store.refineAmbiguity(scope,candidate.snapshot.scenarioId,events,asOf)??candidate;
+        }
+      }
+      if(active(candidate)&&candidate.snapshot.state==="entry_observed"){record=candidate;break;}
+      if(candidate.snapshot.outcome?.kind==="ambiguous_bar")uncertain??=candidate;
+      else if(active(candidate))unentered??=candidate;
     }
+    record??=uncertain??unentered;
   }
+  if(!record?.boundPlan)return null;
   const scenario=record.snapshot,plan=record.boundPlan;
   if(!plan||isGlobalScenarioTerminal(scenario)&&scenario.outcome?.kind!=="ambiguous_bar")return null;
   if(scenario.state!=="entry_observed"&&scenario.outcome?.kind!=="ambiguous_bar"&&asOf>=scenario.expiresAt)return null;
-  const entry=report.entryStudy,candle=entry.candles.at(-1),completedAt=candle&&candleCloseTime(candle.ts,entry.timeframe);
+  const entry=plan.reference.timeframe===report.snapshot.timeframe?{timeframe:report.snapshot.timeframe,candles:report.candles}:report.entryStudy;
+  if(!entry)return null;
+  const candle=entry.candles.at(-1),completedAt=candle&&candleCloseTime(candle.ts,entry.timeframe);
   if(!candle||!completedAt||completedAt>asOf||entry.timeframe!==plan.reference.timeframe)return null;
   const restored=structuredClone(report);
   restored.discretionaryPlan={...structuredClone(plan),reference:{timeframe:entry.timeframe,candleTs:candle.ts,completedAt,price:candle.close}};
-  restored.terminalSetup={version:"terminal-single-v1",bias:plan.side,reason:"Original weekly entry, hard stop and targets from the saved plan.",retainedWeekly:true};
+  restored.terminalSetup={...report.terminalSetup,bias:plan.side,reason:"Original weekly entry, hard stop and targets from the saved plan.",rejection:undefined,retainedWeekly:true};
   restored.scenario=scenario;
   delete restored.strategyMix;
   restoreGlobalScenarioBoundPlan(restored,plan);

@@ -119,12 +119,25 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
       throw error;
     }
     if(input.lang)snapshot={...snapshot,report:{...snapshot.report,lang:input.lang}};
+    const accept=req.get("Accept")??"";
+    const freshReport=snapshot.report;
+    if(freshReport.terminalSetup?.primaryCloseAt!==undefined){
+      res.vary("Accept");
+      if(!/;\s*pulse-primary-close=1\s*(?:[,;]|$)/i.test(accept)){
+        const {primaryCloseAt,...terminalSetup}=freshReport.terminalSetup;
+        const legacyFrame=freshReport.entryStudy?.timeframe;
+        const savedLegacy=terminalSetup.retainedWeekly&&freshReport.discretionaryPlan?.reference.timeframe===legacyFrame;
+        snapshot={...snapshot,report:{...freshReport,terminalSetup:savedLegacy?terminalSetup:{...terminalSetup,rejection:"Reload the Terminal to see setups confirmed on the selected timeframe."},
+          strategy:freshReport.strategy&&legacyFrame?{...freshReport.strategy,entryTimeframe:legacyFrame}:freshReport.strategy,tradePlan:undefined,
+          ...(savedLegacy?{}:{discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined})}};
+      }
+    }
     const {report}=snapshot,plan=report.discretionaryPlan;
     // A tab loaded before the entry-only target contract can still read all
     // candles, studies and context while the web and API releases overlap.
     if(report.terminalSetup&&plan?.entryReaction&&plan.targets.length===1&&plan.targets[0].timeframe!==report.snapshot.timeframe){
       res.vary("Accept");
-      if(!/;\s*pulse-entry-objective=1\s*(?:[,;]|$)/i.test(req.get("Accept")??"")) {
+      if(!/;\s*pulse-entry-objective=1\s*(?:[,;]|$)/i.test(accept)) {
         snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the setup and its entry-timeframe target."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
       }
     }

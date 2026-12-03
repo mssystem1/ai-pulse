@@ -13,7 +13,7 @@ const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level
 
 export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
   applyGlobalDiscretionaryPlan(report,settings);
-  if(!report.terminalSetup||report.terminalSetup.rejection||report.snapshot.timeframe==="1Wutc"||!terminalSetupBlocker(report))return;
+  if(!report.terminalSetup||report.terminalSetup.rejection||(report.snapshot.timeframe==="1Wutc"&&report.terminalSetup.primaryCloseAt===undefined)||!terminalSetupBlocker(report))return;
   const side=terminalSetupDirection(report)??report.discretionaryPlan?.side;
   if(!side)return;
   const evaluated=new Set<GlobalEntryReaction["kind"]>();
@@ -47,7 +47,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   if(!forcedChoice&&canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
   const study=report.entryStudy?.status==="available"?report.entryStudy:null,bars=study?.candles??report.candles,timeframe=study?.timeframe??report.snapshot.timeframe,last=bars.at(-1),prior=bars.at(-2);
   const primaryLast=report.candles.at(-1),primaryTimeframe=report.snapshot.timeframe;
-  const strictExecutionFrame=!legacySourceSelection&&["1Dutc","1D","1Wutc","1W"].includes(primaryTimeframe);
+  const strictExecutionFrame=!legacySourceSelection&&(report.terminalSetup?.primaryCloseAt!==undefined||["1Dutc","1D","1Wutc","1W"].includes(primaryTimeframe));
   if(!last||!prior||!primaryLast)return;
   const completedAt=candleCloseTime(last.ts,timeframe),cutoff=Date.parse(report.snapshot.observedAt);
   const primaryClosed=candleCloseTime(primaryLast.ts,primaryTimeframe);
@@ -57,7 +57,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   let entry=last.close;
   const atr=(study?.atr??report.indicators.atr.points).at(-1)?.value??Math.max(last.high-last.low,entry*.001),tick=10**-report.snapshot.pricePrecision;
   const round=(p:number)=>Number(p.toPrecision(12));
-  const sources=[{bars,pivots:study?.pivots??report.indicators.pivots,timeframe},...(study?[{bars:report.candles,pivots:report.indicators.pivots,timeframe:report.snapshot.timeframe}]:[])];
+  const sources=[{bars,pivots:study?.pivots??report.indicators.pivots,timeframe},...(study&&timeframe!==primaryTimeframe?[{bars:report.candles,pivots:report.indicators.pivots,timeframe:primaryTimeframe}]:[])];
   const known=sources.flatMap(source=>source.pivots.flatMap(a=>{
     const knownAt=a.confirmedAt===null?null:candleCloseTime(a.confirmedAt,source.timeframe);
     if(knownAt===null||knownAt>cutoff||source.bars.some(c=>c.ts>=knownAt&&(a.kind==="high"?c.close>a.price:c.close<a.price)))return [];

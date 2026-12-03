@@ -156,7 +156,7 @@ export const GlobalReportSchema = z.object({
   decisionVersion:z.enum(["decision-v1","decision-v2","decision-v3","decision-v4","decision-v5"]).optional(), hierarchy:z.array(GlobalFrameSchema).max(7).optional(),
   targetReviewOf:z.string().regex(/^[0-9a-f]{8}$/).optional(),
   setupSelection:z.object({version:z.enum(["single-setup-v1","single-setup-v2","single-setup-v3","single-setup-v4"]),assessment:z.enum(["long","short","sideways"]),regime:z.enum(["trend","recovery","range","transition"]),rule:z.enum(["trend_continuation","structural_reversal","structure_break","range_reaction","none"]),pathId:z.string().nullable(),side:z.enum(["long","short","none"]),evidence:z.array(z.string()),limitations:z.array(z.string())}).optional(),
-  terminalSetup: z.object({ version: z.literal("terminal-single-v1"), bias: z.enum(["long", "short", "neutral"]), reason: z.string().max(500), rejection: z.string().max(500).optional(), retainedWeekly: z.literal(true).optional() }).optional(),
+  terminalSetup: z.object({ version: z.literal("terminal-single-v1"), bias: z.enum(["long", "short", "neutral"]), reason: z.string().max(500), rejection: z.string().max(500).optional(), retainedWeekly: z.literal(true).optional(), primaryCloseAt: z.number().int().positive().max(8.64e15).optional() }).optional(),
   strategy:z.object({version:z.enum(["horizon-v1","horizon-v2"]),targetPolicy:z.enum(["active-zones-v1","legacy-pivots-v1"]).optional(),id:z.enum(["fast","intraday","swing","position","macro"]),name:z.string(),holding:z.string(),entryTimeframe:z.string(),lookbackBars:z.number().int().positive(),majorSwingAtr:z.number().nonnegative(),minimumObjectiveAtr:z.number().nonnegative(),contextLevelIds:z.array(z.string()).optional(),routes:z.array(z.object({pathId:z.string(),side:z.enum(["long","short"]),protectionLevelId:z.string().nullable(),objectiveIds:z.array(z.string()),checkpointIds:z.array(z.string())}))}).optional(),
   entryStudy:GlobalEntryStudySchema.optional(),range:GlobalRangeSchema.nullable().optional(),horizonContext:GlobalHorizonContextSchema.optional(),
   currentMarket:z.object({source:z.string(),quote:z.object({price,ts:time}).optional(),frames:z.array(z.object({timeframe:z.enum(["5m","15m","1H"]),candles:z.array(GlobalCandleSchema).min(1).max(96)})).max(3)}).optional(),
@@ -169,6 +169,13 @@ export const GlobalReportSchema = z.object({
   narrative: z.object({ headline: z.string(), summary: z.string(), reasons: z.array(z.string()), riskNotes: z.array(z.string()), limitations: z.array(z.string()), disclaimer: z.string() }),
   view: z.object({ levelIds: z.array(z.string()), pathIds: z.array(z.string()), smaPeriods: z.array(z.number()), defaultLayers: z.array(z.string()) }),
 }).superRefine((report, ctx) => {
+  const primaryClose=report.terminalSetup?.primaryCloseAt,primary=report.candles.at(-1);
+  const setupStudy=primaryClose===undefined?report.entryStudy:{timeframe:report.snapshot.timeframe,source:report.snapshot.source,status:report.candles.length>=55?"available":"unavailable",candles:report.candles,pivots:report.indicators.pivots,atr:report.indicators.atr.points};
+  const legacyRetained=report.terminalSetup?.retainedWeekly&&report.discretionaryPlan?.reference.timeframe!==report.snapshot.timeframe;
+  const planStudy=legacyRetained?report.entryStudy:setupStudy;
+  const planCutoff=legacyRetained||primaryClose===undefined?Date.parse(report.snapshot.observedAt):primaryClose;
+  const studyCutoff=legacyRetained||primaryClose===undefined?Date.parse(report.entryStudy?.observedAt??""):primaryClose;
+  if(primaryClose!==undefined&&(!primary||candleCloseTime(primary.ts,report.snapshot.timeframe)!==primaryClose||primaryClose>Date.parse(report.snapshot.observedAt)))ctx.addIssue({code:"custom",message:"Terminal setup confirmation must match the last completed primary candle"});
   if(report.currentMarket){const current=report.currentMarket,cutoff=Date.parse(report.snapshot.observedAt);
     if(current.source!==report.snapshot.source||current.quote&&(current.quote.ts>cutoff+5000||cutoff-current.quote.ts>120000)||current.frames.some(f=>!f.candles.length||cutoff>(candleCloseTime(candleCloseTime(f.candles.at(-1)!.ts,f.timeframe)??0,f.timeframe)??0)+60000||f.candles.some((c,i)=>!c.confirmed||(candleCloseTime(c.ts,f.timeframe)??Infinity)>cutoff||i>0&&c.ts<=f.candles[i-1].ts)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Current market context must retain venue identity, fresh quote time and completed candles available at the snapshot"});
   }
@@ -202,15 +209,15 @@ export const GlobalReportSchema = z.object({
   }
   type StructuralObstacle=GlobalPrimaryStructuralTarget;
   const canonicalStructuralTargets=(p:NonNullable<GlobalReport["discretionaryPlan"]>,levels:StructuralObstacle[])=>globalCanonicalStructuralTargets(p.side,p.entryBasis.price,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe);
-  if(report.setupPolicyVersion==="source-limits-v5"&&/^1[DW](utc)?$/i.test(report.snapshot.timeframe)){
-    const study=report.entryStudy,expected=study?.status==="available"?study.timeframe:report.snapshot.timeframe;
+  if(report.setupPolicyVersion==="source-limits-v5"&&(primaryClose!==undefined||/^1[DW](utc)?$/i.test(report.snapshot.timeframe))){
+    const study=planStudy,expected=study?.status==="available"?study.timeframe:report.snapshot.timeframe;
     for(const p of [report.discretionaryPlan,report.alternatePlan])if(p&&(p.executionPolicy?.eventTimeframe!==expected||p.reference.timeframe!==expected||p.evidence&&p.evidence.timeframe!==expected))ctx.addIssue({code:"custom",message:"Current daily and weekly execution plans must retain the available entry-study timeframe or the primary timeframe when the entry study is unavailable"});
   }
   const isReaction=(p:NonNullable<GlobalReport["discretionaryPlan"]>)=>p.entryBasis.kind==="entry_reaction"||p.entryReaction!==undefined||p.executionPolicy?.id==="entry-reaction-passive-v1";
   for(const discretionary of [report.discretionaryPlan,...(report.alternatePlan&&isReaction(report.alternatePlan)?[report.alternatePlan]:[])]){
     if(!discretionary)continue;
-    const reactionPlan=isReaction(discretionary),reaction=discretionary.entryReaction,study=report.entryStudy,cutoff=Date.parse(report.snapshot.observedAt);
-    const definition=discretionary===report.discretionaryPlan?report.scenario?.definition:undefined,retained=discretionary.version==="discretionary-plan-v8"&&definition!==undefined&&definition.createdAt<cutoff;
+    const reactionPlan=isReaction(discretionary),reaction=discretionary.entryReaction,study=planStudy,cutoff=planCutoff;
+    const definition=discretionary===report.discretionaryPlan?report.scenario?.definition:undefined,retained=discretionary.version==="discretionary-plan-v8"&&definition!==undefined&&definition.createdAt<Date.parse(report.snapshot.observedAt);
     let verifiedReaction=false;
     if(reactionPlan){
       const p=discretionary,z=p.priceZones,policy=p.executionPolicy,duration=study?candleTimeframeMs(study.timeframe):0;
@@ -231,7 +238,7 @@ export const GlobalReportSchema = z.object({
       const entry=Number(rawEntry.toPrecision(12));
       const boundary=reaction?.kind==="completed_break"?level?.price??NaN:source?(p.side==="short"?source.high:source.low):NaN;
       const stop=source&&reaction?Number((p.side==="short"?Math.max(boundary+reaction.atrValue*.2,entry+reaction.atrValue*.5):Math.min(boundary-reaction.atrValue*.2,entry-reaction.atrValue*.5)).toPrecision(12)):NaN;
-      verifiedReaction=Boolean(reaction&&study&&study.status==="available"&&study.source===report.snapshot.source&&study.observedAt===report.snapshot.observedAt&&duration>0&&source&&previous&&atr&&source.confirmed&&previous.confirmed&&[source,previous].every(c=>c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close))&&
+      verifiedReaction=Boolean(reaction&&study&&study.status==="available"&&study.source===report.snapshot.source&&studyCutoff===cutoff&&duration>0&&source&&previous&&atr&&source.confirmed&&previous.confirmed&&[source,previous].every(c=>c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close))&&
         reaction.timeframe===study.timeframe&&source.ts===previous.ts+duration&&candleCloseTime(source.ts,study.timeframe)===reaction.knownAt&&reaction.knownAt<=cutoff&&
         candleCloseTime(previous.ts,study.timeframe)!==null&&(candleCloseTime(previous.ts,study.timeframe)??Infinity)<=cutoff&&
         (reaction.kind==="completed_break"?breakWitness:p.side==="short"?source.close<source.open&&source.close<previous.close&&
@@ -417,7 +424,7 @@ export const GlobalReportSchema = z.object({
     if(report.strategy.version!==(current?"horizon-v2":"horizon-v1"))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy method must match its saved report version"});
     if(current&&((report.strategy.contextLevelIds??[]).some(id=>!ids.has(id))||report.strategy.routes.some(r=>r.objectiveIds.length>3||r.checkpointIds.length>0)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Current trade plans require canonical context and at most three TP levels without a competing checkpoint map"});
     const profiles:Record<string,[string,string]>={"15m":["fast","5m"],"1H":["intraday","15m"],"4H":["swing","1H"],"1D":["position","4H"],"1W":["macro","1Dutc"]},expected=profiles[report.snapshot.timeframe.replace(/utc$/i,"")];
-    if(!expected||report.strategy.id!==expected[0]||report.strategy.entryTimeframe!==expected[1])ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy and timing must match the primary timeframe profile"});
+    if(!expected||report.strategy.id!==expected[0]||report.strategy.entryTimeframe!==(primaryClose===undefined?expected[1]:report.snapshot.timeframe))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy and timing must match the primary timeframe profile"});
     if(report.candles.some(c=>(candleCloseTime(c.ts,report.snapshot.timeframe)??Infinity)>Date.parse(report.snapshot.observedAt)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy structure must use completed primary-frame evidence"});
     for(const r of report.strategy.routes){
       const sign=r.side==="long"?1:-1,prices=r.objectiveIds.map(id=>report.levels.find(l=>l.id===id)?.price);
@@ -429,7 +436,7 @@ export const GlobalReportSchema = z.object({
       }
     }
   }
-  if(["decision-v4","decision-v5"].includes(report.decisionVersion??"")&&(!report.strategy||report.strategy.entryTimeframe!==report.entryStudy?.timeframe||report.strategy.routes.some(r=>!report.paths.some(p=>p.id===r.pathId)||[r.protectionLevelId,...r.objectiveIds,...r.checkpointIds].some(id=>id!==null&&!ids.has(id)))))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy reports require a matching horizon, entry frame and canonical objective/checkpoint map"});
+  if(["decision-v4","decision-v5"].includes(report.decisionVersion??"")&&(!report.strategy||report.strategy.entryTimeframe!==setupStudy?.timeframe||report.strategy.routes.some(r=>!report.paths.some(p=>p.id===r.pathId)||[r.protectionLevelId,...r.objectiveIds,...r.checkpointIds].some(id=>id!==null&&!ids.has(id)))))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy reports require a matching horizon, entry frame and canonical objective/checkpoint map"});
   if(["decision-v2","decision-v3","decision-v4","decision-v5"].includes(report.decisionVersion??"")){
     const study=report.entryStudy;
     if(!Number.isFinite(Date.parse(report.snapshot.observedAt)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Structure-v2 needs a valid observation cutoff"});
@@ -459,11 +466,11 @@ export const GlobalReportSchema = z.object({
     if ([plan.triggerLevelId, plan.invalidationLevelId, ...plan.targetIds].some(id => id !== null && !ids.has(id)) || (plan.pathId !== null && (!path || !report.view.pathIds.includes(plan.pathId)))) ctx.addIssue({code:z.ZodIssueCode.custom,message:"Trade plan must use visible canonical levels and path"});
     if (path && ((path.direction === "up" && plan.side !== "long") || (path.direction === "down" && plan.side !== "short"))) ctx.addIssue({code:z.ZodIssueCode.custom,message:"Trade plan direction must match its path"});
     if(path&&path.direction!=="range"&&(plan.triggerLevelId!==path.triggerLevelId||plan.invalidationLevelId!==path.invalidationLevelId||JSON.stringify(plan.targetIds)!==JSON.stringify(path.targetIds)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Directional plan must retain its path trigger, invalidation and targets"});
-    if(plan.method?.startsWith("structure-")&&plan.side!=="none"&&(!plan.family||!plan.zone||plan.entryTimeframe!==report.entryStudy?.timeframe||plan.zone[0]>plan.zone[1]))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Structure-v2 needs a named family, measured zone and matching entry frame"});
-    if(plan.method?.startsWith("structure-")&&[plan.confirmationTs,plan.retestTs].some(ts=>ts!==null&&!report.entryStudy?.candles.some(c=>c.ts===ts)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Entry signal times must identify saved entry-study candles"});
+    if(plan.method?.startsWith("structure-")&&plan.side!=="none"&&(!plan.family||!plan.zone||plan.entryTimeframe!==setupStudy?.timeframe||plan.zone[0]>plan.zone[1]))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Structure-v2 needs a named family, measured zone and matching entry frame"});
+    if(plan.method?.startsWith("structure-")&&[plan.confirmationTs,plan.retestTs].some(ts=>ts!==null&&!setupStudy?.candles.some(c=>c.ts===ts)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Entry signal times must identify saved entry-study candles"});
     if(plan.watchOnly&&(plan.state==="confirmed"||plan.referenceEntry!==null||plan.referenceStop!==null||plan.grossRewardRisk!==null||plan.retestTs!==null))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Watch references cannot claim observed entry, stop, reward or signal"});
     if(plan.entryObstacle){
-      const obstacle=plan.entryObstacle,study=report.entryStudy,anchor=study?.pivots.find(a=>a.ts===obstacle.anchorTs&&a.price===obstacle.price&&a.kind===(plan.side==="long"?"high":"low"));
+      const obstacle=plan.entryObstacle,study=setupStudy,anchor=study?.pivots.find(a=>a.ts===obstacle.anchorTs&&a.price===obstacle.price&&a.kind===(plan.side==="long"?"high":"low"));
       if(!study||obstacle.timeframe!==study.timeframe||!anchor||anchor.confirmedAt===null||candleCloseTime(anchor.confirmedAt,study.timeframe)!==obstacle.knownAt||obstacle.knownAt>Date.parse(report.snapshot.observedAt))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Entry barrier must retain its confirmed entry-frame source and knowledge time"});
     }
     if (plan.side !== "none" && (!path || !plan.watchOnly&&(!plan.referenceEntry || !plan.referenceStop) || !plan.targetIds.length || !plan.triggerLevelId || !plan.invalidationLevelId)) ctx.addIssue({code:z.ZodIssueCode.custom,message:"Directional research plan requires a path, observed entry/risk or explicit watch status, and targets"});
@@ -477,7 +484,7 @@ export const GlobalReportSchema = z.object({
       if(plan.strategyId!==report.strategy?.id||!route||JSON.stringify(plan.targetIds)!==JSON.stringify(route.objectiveIds)||JSON.stringify(plan.checkpointIds)!==JSON.stringify(route.checkpointIds))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy plan must retain its strategy objectives and intervening checkpoints"});
       if(plan.state==="confirmed"&&(!plan.structureConfirmationTs||!report.candles.some(c=>c.ts===plan.structureConfirmationTs)||(candleCloseTime(plan.structureConfirmationTs,report.snapshot.timeframe)??Infinity)>plan.confirmationTs!||plan.firstObstacleRewardRisk==null||plan.firstObstacleRewardRisk<1.5))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Strategy entry requires completed primary-frame confirmation and sufficient nearest-checkpoint reward"});
     }
-    const entryPrice=plan.method?.startsWith("structure-")?report.entryStudy?.candles.at(-1)?.close:report.snapshot.price;
+    const entryPrice=plan.method?.startsWith("structure-")?setupStudy?.candles.at(-1)?.close:report.snapshot.price;
     if(plan.state==="confirmed"&&plan.referenceEntry&&(entryPrice==null||entryPrice<plan.referenceEntry[0]||entryPrice>plan.referenceEntry[1]||plan.retestTs!<=plan.confirmationTs!))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Confirmed research price must remain in its planned zone after a subsequent test"});
   }
   if (report.setup.state === "ready" && (!report.setup.entryZone || !report.setup.protectiveStop || report.setup.netRewardRisk === null || report.setup.netRewardRisk < 1.5 || report.setup.missing.length || !report.setup.retestTs || report.setup.protectiveStop >= report.setup.entryZone[0])) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Ready setup requires observed protection, net reward and complete evidence" });

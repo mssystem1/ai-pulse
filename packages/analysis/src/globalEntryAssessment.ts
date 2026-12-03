@@ -6,7 +6,7 @@ import {assessGlobalScenarioReport} from "./globalScenarioAssessment.js";
 
 export function assessGlobalEntryReport(saved:GlobalReport,market:SpotMarketContext,context:SpotMarketContext|null|undefined,entry:SpotMarketContext|null|undefined){
   if(saved.discretionaryPlan?.version==="discretionary-plan-v8")return assessGlobalScenarioReport(saved,market,context,entry);
-  const at=market.fetchedAt,cutoff=Date.parse(at),expected=saved.entryStudy!.timeframe;
+  const at=market.fetchedAt,cutoff=Date.parse(at),expected=saved.terminalSetup?.primaryCloseAt!==undefined?saved.snapshot.timeframe:saved.entryStudy!.timeframe;
   const identity=(m:SpotMarketContext|undefined|null,frame:string)=>!!m&&m.instId===saved.snapshot.instId&&m.bar===frame&&m.source===saved.snapshot.source&&(m.ticker.priceCurrency??m.instId.split("-").at(-1))===saved.snapshot.priceCurrency;
   const source=expected===market.bar?market:entry;
   const candles=identity(source,expected)?completedGlobalCandles({...source!,fetchedAt:at}):[];
@@ -39,7 +39,7 @@ export function assessGlobalEntryReport(saved:GlobalReport,market:SpotMarketCont
   if(primaryBars.length<55||primaryNext===null||cutoff>primaryNext+60000)blockers.push("history");
   if(["unavailable","opposing"].includes(globalContextRelation(report,plan.side)))blockers.push("context");
   const revised=(before:GlobalReport["candles"],after:GlobalReport["candles"])=>after.some(c=>{const old=before.find(o=>o.ts===c.ts);return old&&["open","high","low","close"].some(k=>old[k as "open"]!==c[k as "open"]);});
-  if(revised(saved.candles,completedGlobalCandles(market))||revised(saved.entryStudy!.candles,candles))blockers.push("source_revised");
+  if(revised(saved.candles,completedGlobalCandles(market))||expected!==market.bar&&revised(saved.entryStudy!.candles,candles))blockers.push("source_revised");
   if(candles.slice(-64).some((c,i,tail)=>i>0&&candleCloseTime(tail[i-1].ts,expected)!==c.ts))blockers.push("history");
   const state=blockers.some(b=>["history","levels","reward","source_revised","target_reached","strategy_changed"].includes(b))?"no_trade":blockers.includes("cancelled")?"invalidated":blockers.includes("expired")?"expired":!plan.confirmationTs?"waiting_confirmation":!plan.retestTs?"waiting_retest":blockers.includes("context")||blockers.includes("entry_price")?"no_trade":"technical_valid";
   const qualified=state==="technical_valid",targets=plan.targetIds.flatMap(id=>saved.levels.find(l=>l.id===id)?.price??[]);

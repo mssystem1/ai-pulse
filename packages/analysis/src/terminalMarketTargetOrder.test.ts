@@ -20,7 +20,7 @@ test("BTC daily and weekly Terminal snapshots keep canonical target order and th
   ];
   for (const e of expected) {
     const snapshot = await createTerminalMarketSnapshot({
-      instId, timeframe:e.timeframe, now,
+      instId, timeframe:e.timeframe, now, setupTiming:"legacy",
       loadMarket:async ({timeframe:bar = e.timeframe,candleLimit}) => {
         const candles = fixture.frames[bar].filter(([ts]) => candleCloseTime(ts,bar)! <= now)
           .slice(0,candleLimit).reverse()

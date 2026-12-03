@@ -93,7 +93,7 @@ export function terminalToolsFromParticipation(p:TerminalParticipation,input:{ti
   return tools;
 }
 
-export async function createTerminalMarketSnapshot(input:{instId:string;timeframe:string;now?:number;sourceTimeoutMs?:number;loadMarket?:typeof buildMarketContext;loadParticipation?:(input:{instId:string;start:number;end:number})=>Promise<TerminalParticipation>}):Promise<TerminalMarketSnapshot>{
+export async function createTerminalMarketSnapshot(input:{instId:string;timeframe:string;now?:number;setupTiming?:"legacy";sourceTimeoutMs?:number;loadMarket?:typeof buildMarketContext;loadParticipation?:(input:{instId:string;start:number;end:number})=>Promise<TerminalParticipation>}):Promise<TerminalMarketSnapshot>{
   if(!/^[A-Z0-9]{2,20}-(USDT|USDC|USD)$/.test(input.instId))throw Error("Unsupported Terminal instrument");
   const profile=terminalFrameProfile(input.timeframe),started=input.now??Date.now(),start=terminalValueWindowStart(profile.timeframe,started),sourceTimeoutMs=Math.max(1,Math.min(input.sourceTimeoutMs??30000,30000));
   const load:typeof buildMarketContext=request=>boundedTerminalSource(()=>(input.loadMarket??buildMarketContext)(request),sourceTimeoutMs);
@@ -110,7 +110,7 @@ export async function createTerminalMarketSnapshot(input:{instId:string;timefram
   let reportFlow:ReturnType<typeof buildGlobalOrderFlow>=null;
   if(sampled&&capture&&market.source==="okx-public-spot")try{reportFlow=buildGlobalOrderFlow({...capture,source:market.source},{timeframe:profile.timeframe,start:sampled.profile.start,end:sampled.profile.end,asOf:observedAt,rowSize:sampled.profile.rowSize});}catch{tools.value=profileUnavailable(tools.value,"The primary-frame report profile could not be reconciled and is omitted; the execution-window tool profile remains separately sourced.");}
   let report:ReturnType<typeof prepareGlobalReport>;
-  try { report=prepareGlobalReport({market:{...market,...(reportFlow?{orderFlow:reportFlow}:{})},hierarchyMarkets,contextMarket,tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:true}); }
+  try { report=prepareGlobalReport({market:{...market,...(reportFlow?{orderFlow:reportFlow}:{})},hierarchyMarkets,contextMarket,tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:input.setupTiming==="legacy"?true:"primary-close"}); }
   catch(cause) { throw new TerminalMarketSourceUnavailableError("invalid_source",cause); }
   const entry=hierarchyMarkets.find(m=>m.bar===profile.execution),observations=entry?completedGlobalCandles(entry).slice(-128).map(c=>({id:`${entry.source}:${input.instId}:${entry.bar}:${c.ts}`,instId:input.instId,timeframe:entry.bar,source:entry.source,start:c.ts,at:candleCloseTime(c.ts,entry.bar)!,knownAt:observedAt,open:c.open,high:c.high,low:c.low,close:c.close,complete:true,sequence:c.ts})):[];
   const latest=observations.at(-1),sources:TerminalSourceStatus[]=[{id:"price",source:market.source,knownAt:latest?.at??0,status:latest&&observedAt-latest.at<=candleTimeframeMs(profile.execution)+60000?"available":"stale",windowStart:observations[0]?.start,windowEnd:latest?.at},tools.value,tools.flow,...(tools.perpetualFlow?[tools.perpetualFlow]:[]),tools.derivatives,tools.liquidity];

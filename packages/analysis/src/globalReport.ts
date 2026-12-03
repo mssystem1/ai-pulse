@@ -204,7 +204,7 @@ export function globalFrameEvidence(source:Pick<GlobalPreparationMarket,"bar"|"s
 }
 
 /** Calculate a saved market map before prompting. No generic TA fallback is used. */
-export function prepareGlobalReport(input: { market: GlobalPreparationMarket; tier: "base" | "premium"; lang?: "en" | "zh"; contextMarket?: GlobalPreparationMarket | null; hierarchyMarkets?:GlobalPreparationMarket[]; marketEvidence?:GlobalReport["marketEvidence"]; executionSettings?:Partial<GlobalExecutionSettings>; executionCostsBps?: number; targetPolicy?:"active-zones-v1"|"legacy-pivots-v1"; retainCandidates?:boolean; terminal?:boolean; decisionVersion?:"decision-v2"|"decision-v3"|"decision-v4"|"decision-v5" }): GlobalReport {
+export function prepareGlobalReport(input: { market: GlobalPreparationMarket; tier: "base" | "premium"; lang?: "en" | "zh"; contextMarket?: GlobalPreparationMarket | null; hierarchyMarkets?:GlobalPreparationMarket[]; marketEvidence?:GlobalReport["marketEvidence"]; executionSettings?:Partial<GlobalExecutionSettings>; executionCostsBps?: number; targetPolicy?:"active-zones-v1"|"legacy-pivots-v1"; retainCandidates?:boolean; terminal?:boolean | "primary-close"; decisionVersion?:"decision-v2"|"decision-v3"|"decision-v4"|"decision-v5" }): GlobalReport {
   const { market } = input, candles = completedGlobalCandles(market), last = candles.at(-1), close = last?.close ?? null, tier = input.tier === "premium" ? "pro" : "quick", lang = input.lang ?? "en";
   const cutoff=Date.parse(market.fetchedAt),quoteTs=Number(market.ticker.ts),quotePrice=market.ticker.last;
   const currentFrames=(input.hierarchyMarkets??[]).filter(m=>["5m","15m","1H"].includes(m.bar)&&m.instId===market.instId&&m.source===market.source&&(m.ticker.priceCurrency??m.instId.split("-").at(-1))===(market.ticker.priceCurrency??market.instId.split("-").at(-1))).flatMap(m=>{const rows=completedGlobalCandles({...m,fetchedAt:market.fetchedAt}).slice(-96),last=rows.at(-1),end=last?candleCloseTime(last.ts,m.bar):null,next=end===null?null:candleCloseTime(end,m.bar);return next!==null&&cutoff<=next+60000?[{timeframe:m.bar as "5m"|"15m"|"1H",candles:rows}]:[];});
@@ -284,7 +284,10 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   const contextAverage = globalSma(contextCandles, 55, contextFrame??undefined), contextClose = contextCandles.at(-1)?.close, contextSma = contextAverage.at(-1)?.value;
   const vwapAnchor = waveCount.anchors[0] ?? pivots.at(-2), vwap=decisionVersion==="decision-v5"&&input.targetPolicy!=="legacy-pivots-v1"?globalHorizonVwap(candles,pivots,market.bar):globalSetupVwap(candles,vwapAnchor,market.bar);
   const lowAnchors = pivots.filter(a => a.kind === "low").slice(-2), highAnchors = pivots.filter(a => a.kind === "high").slice(-2);
-  const precedingVolume = candles.slice(-21, -1), meanVolume = precedingVolume.length === 20 ? precedingVolume.reduce((s, c) => s + c.volume, 0) / 20 : 0;
+  const primaryCloseAt=input.terminal==="primary-close"&&last?candleCloseTime(last.ts,market.bar):null;
+  const volumeWindow=candles.slice(-21);
+  const completeVolumeWindow=volumeWindow.length===21&&(primaryCloseAt===null||volumeWindow.slice(1).every((bar,i)=>candleCloseTime(volumeWindow[i].ts,market.bar)===bar.ts));
+  const meanVolume=completeVolumeWindow?volumeWindow.slice(0,-1).reduce((sum,bar)=>sum+bar.volume,0)/20:0;
   const hierarchyFrames=[...new Set(["1Wutc","1Dutc","4H","1H",market.bar,...(contextFrame?[contextFrame]:[])])];
   const hierarchy=hierarchyFrames.map<NonNullable<GlobalReport["hierarchy"]>[number]>(timeframe=>{
     const source=[market,...(input.hierarchyMarkets??[]),...(input.contextMarket?[input.contextMarket]:[])].find(m=>m.bar===timeframe&&m.instId===market.instId&&m.source===market.source&&(m.ticker.priceCurrency??m.instId.split("-").at(-1))===(market.ticker.priceCurrency??market.instId.split("-").at(-1)));
@@ -321,13 +324,31 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   report.view.pathIds = includedPaths.map(p => p.id);
   report.view.levelIds = [...new Set(includedPaths.flatMap(p => [p.triggerLevelId, p.invalidationLevelId, ...p.targetIds,...(p.stress?[p.stress.triggerLevelId,...p.stress.targetIds]:[])]).filter((id): id is string => id !== null))];
   if(report.strategy)report.view.levelIds=[...new Set([...report.view.levelIds,...report.strategy.routes.flatMap(r=>[r.protectionLevelId,...r.objectiveIds,...r.checkpointIds]).filter((id):id is string=>id!==null)])];
+  // Price the new setup with evidence as it stood at the primary close. The
+  // live quote, lower-frame observations and execution tools return afterward.
+  const live={snapshot:report.snapshot,hierarchy:report.hierarchy,currentMarket:report.currentMarket,orderFlow:report.orderFlow};
+  if(primaryCloseAt!==null){
+    const observedAt=new Date(primaryCloseAt).toISOString();
+    report.snapshot={...report.snapshot,observedAt};
+    report.entryStudy={timeframe:market.bar,source:market.source,observedAt,status:candles.length>=55?"available":"unavailable",candles,pivots,atr};
+    report.hierarchy=hierarchy.map(row=>{
+      const source=[market,...(input.hierarchyMarkets??[]),...(input.contextMarket?[input.contextMarket]:[])].find(m=>m.bar===row.timeframe&&m.instId===market.instId&&m.source===row.source);
+      return source?globalFrameEvidence(source,observedAt):{...row,observedAt};
+    });
+    if(report.strategy)report.strategy.entryTimeframe=market.bar;
+    delete report.currentMarket;
+    delete report.orderFlow;
+  }
   if(decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&!input.retainCandidates)applySingleGlobalSetup(report);
   else report.tradePlan = selectGlobalTradePlan(report);
-  if(input.marketEvidence)report.marketEvidence=structuredClone(input.marketEvidence);
-  if(input.terminal)report.terminalSetup=terminalSetupContext(report);
+  if(input.marketEvidence)report.marketEvidence=structuredClone(primaryCloseAt===null?input.marketEvidence:input.marketEvidence.filter(e=>e.coverage.knownAt<=primaryCloseAt&&e.coverage.capturedAt<=primaryCloseAt));
+  if(input.terminal)report.terminalSetup=terminalSetupContext(report,primaryCloseAt);
+  const expectedClose=primaryCloseAt===null?null:candleCloseTime(primaryCloseAt,market.bar);
+  if(report.terminalSetup&&expectedClose!==null&&cutoff>expectedClose+60_000)report.terminalSetup.rejection="The latest primary candle is missing from the market feed.";
   if(input.terminal)applyTerminalDiscretionaryPlan(report,input.executionSettings);
   else applyGlobalDiscretionaryPlan(report,input.executionSettings);
   finishTerminalSetup(report);
+  if(primaryCloseAt!==null)Object.assign(report,live,{entryStudy});
   applyGlobalScenario(report);
   if(globalDefaultChartLayers(report).ema){
     report.view.smaPeriods=[];

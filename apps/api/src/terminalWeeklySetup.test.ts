@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
-import {createTerminalMarketSnapshot} from "@pulse/analysis";
+import {advanceGlobalScenario,createTerminalMarketSnapshot} from "@pulse/analysis";
 import {loadConfig,type AppConfig} from "@pulse/config";
 import {GlobalReportSchema} from "@pulse/schemas";
 import {globalReportChartSvg} from "@pulse/domain";
@@ -32,10 +32,16 @@ const snapshot=createTerminalMarketSnapshot({
 test("a refreshed weekly chart restores the published short and resolves its daily ambiguity",async()=>{
   const cfg:AppConfig={...loadConfig(),NODE_ENV:"test",QUEUE_PROVIDER:"memory",STORAGE_PROVIDER:"memory",PERSISTENCE_NAMESPACE:"weekly-scenario-test"};
   const raw=await snapshot;
-  assert.equal(raw.report.discretionaryPlan,undefined);
-  assert.match(raw.report.terminalSetup?.rejection??"",/0\.83R/);
+  assert.equal(raw.report.strategy?.entryTimeframe,"1Wutc");
+  assert.notEqual(raw.report.scenario?.scenarioId,scenarioId);
   const storage=new MemoryGlobalScenarioStorage(),scenarios=globalScenarioStore(storage);
   await storage.compareAndSet(globalScenarioStorageKey("pulse",scope,scenarioId),0,record,60);
+  const definition={...record.snapshot.definition,sourceKey:"competing-weekly-revision",createdAt:record.snapshot.startedAt+1};
+  const at=Date.parse("2026-12-01T17:15:00Z");
+  const simultaneous=record.snapshot.events.filter(e=>e.kind==="entry_touch"||e.kind==="target_touch").map(e=>({...e,at,candleTs:at-300_000}));
+  const competing=advanceGlobalScenario(definition,null,simultaneous,at);
+  assert.equal(competing.outcome?.kind,"ambiguous_bar");
+  await storage.compareAndSet(globalScenarioStorageKey("pulse",scope,competing.scenarioId),0,{...record,snapshot:competing},60);
   let reads=0;
   const runtime=new TerminalRuntime(cfg,{scenarios,weeklyHistoryCandles:async(asset,bar,limit,before)=>{
     assert.equal(asset,instId);
@@ -43,6 +49,7 @@ test("a refreshed weekly chart restores the published short and resolves its dai
     reads++;
     return rows.filter(r=>r[0]<before).slice(-limit).map(candle);
   }});
+  await runtime.store.mutate(owner,value=>{value.weeklySetupIds={[instId]:competing.scenarioId};});
   const first=await runtime.bindOwnerSnapshot(owner,raw);
   const s=first.report.scenario;
   assert.equal(s?.revisionId,record.snapshot.revisionId);
@@ -66,8 +73,10 @@ test("a refreshed weekly chart restores the published short and resolves its dai
   assert.ok(proofReads>0);
   assert.equal((await runtime.bindOwnerSnapshot(owner,raw)).report.scenario?.revisionId,s?.revisionId);
   assert.equal(reads,proofReads,"Reopening the chart cannot refetch the already verified history");
-  assert.equal((await runtime.bindOwnerSnapshot(other,raw)).report.scenario,undefined);
-  assert.equal(raw.report.scenario,undefined);
+  const otherReport=(await runtime.bindOwnerSnapshot(other,raw)).report;
+  assert.equal(otherReport.terminalSetup?.retainedWeekly,undefined);
+  assert.notEqual(otherReport.scenario?.scenarioId,scenarioId);
+  assert.notEqual(raw.report.scenario?.revisionId,s?.revisionId);
 });
 
 test("incomplete five-minute history preserves the archived weekly outcome and prices",async()=>{

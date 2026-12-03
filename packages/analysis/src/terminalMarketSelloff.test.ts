@@ -24,7 +24,7 @@ test("Terminal replays the Dec 3 selloff with one sourced plan and completed-can
   ] as const;
   for(const [timeframe,execution,entry,targets] of expected){
     const {report}=await createTerminalMarketSnapshot({
-      instId,timeframe,now,
+      instId,timeframe,now,setupTiming:"legacy",
       loadMarket:async({timeframe:bar=timeframe,candleLimit})=>({
         instId,bar,source:"okx-public-spot",fetchedAt:fixture.observedAt,summary:null,
         ticker:{instId,last:fixture.quote,priceCurrency:"USDT",ts:String(now),open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
@@ -70,4 +70,50 @@ test("Terminal replays the Dec 3 selloff with one sourced plan and completed-can
     if(entry===null)assert.doesNotMatch(svg,/data-trade-plan=|TRADE PLAN · ENTRY/);
     else assert.match(svg,/data-trade-plan=/);
   }
+});
+
+test("new Terminal setups use the matching completed OHLCV candle across all horizons",async()=>{
+  let priced=0;
+  for(const timeframe of ["15m","1H","4H","1Dutc","1Wutc"]){
+    const run=async(quote:number,changeLowerBars:boolean)=>createTerminalMarketSnapshot({
+      instId,timeframe,now,
+      loadMarket:async({timeframe:bar=timeframe,candleLimit})=>({
+        instId,bar,source:"okx-public-spot",fetchedAt:fixture.observedAt,summary:null,
+        ticker:{instId,last:quote,priceCurrency:"USDT",ts:String(now),open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
+        candles:fixture.frames[bar].slice(0,candleLimit).reverse().map(([ts,open,high,low,close,volume,quoteVolume])=>{
+          const factor=changeLowerBars&&candleCloseTime(ts,bar)!>primaryClose?1.15:1;
+          return {ts,open:open*factor,high:high*factor,low:low*factor,close:close*factor,volume,volumeCcy:quoteVolume*factor,quoteVolume:quoteVolume*factor,confirmed:true};
+        }),
+      }),
+      loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
+    }).catch(error=>{throw new Error(`${timeframe}: ${error.sourceCause??error}`);});
+    const latest=fixture.frames[timeframe].find(([ts])=>candleCloseTime(ts,timeframe)!<=now)!;
+    const primaryClose=candleCloseTime(latest[0],timeframe)!;
+    const {report}=await run(fixture.quote,false);
+    const {report:changed}=await run(fixture.quote*1.15,true);
+    assert.equal(report.terminalSetup?.primaryCloseAt,primaryClose);
+    assert.equal(report.strategy?.entryTimeframe,timeframe);
+    assert.equal(changed.currentMarket?.quote?.price,fixture.quote*1.15);
+    assert.deepEqual(changed.terminalSetup,report.terminalSetup);
+    assert.deepEqual(changed.tradePlan,report.tradePlan);
+    assert.deepEqual(changed.discretionaryPlan,report.discretionaryPlan);
+    assert.deepEqual(changed.indicators.vwap,report.indicators.vwap);
+    assert.equal(report.alternatePlan,undefined);
+    const last=report.candles.at(-1)!;
+    assert.deepEqual([last.open,last.high,last.low,last.close,last.volume],latest.slice(1,6));
+    const previous=report.candles.slice(-21,-1);
+    assert.ok(Math.abs(report.indicators.volumeRatio!-last.volume/(previous.reduce((sum,bar)=>sum+bar.volume,0)/20))<1e-6);
+    const plan=report.discretionaryPlan;
+    if(plan){
+      priced++;
+      assert.equal(plan.reference.timeframe,timeframe);
+      assert.equal(plan.executionPolicy?.eventTimeframe,timeframe);
+      assert.equal(plan.stopBasis.timeframe,timeframe);
+      assert.ok(plan.targets.every(target=>target.timeframe===timeframe&&target.knownAt<=primaryClose));
+    }else assert.ok(report.terminalSetup?.rejection||report.tradePlan?.state==="confirmed");
+    const tampered=structuredClone(report);
+    tampered.terminalSetup!.primaryCloseAt=primaryClose-1;
+    assert.equal(GlobalReportSchema.safeParse(tampered).success,false);
+  }
+  assert.ok(priced>0,"The selloff replay must exercise a genuinely priced primary-frame plan");
 });

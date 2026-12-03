@@ -158,7 +158,7 @@ function sourceKeyForReport(report: GlobalReport): string | null {
   if (!p) return null;
   const anchor = p.evidence?.testTs ?? (p.entryBasis.kind === "range_edge" ? report.range?.startTs
     : p.entryBasis.kind === "vwap_band" ? report.indicators.vwap?.anchorTs : p.stopBasis.anchorTs);
-  const variant=report.terminalSetup&&report.snapshot.timeframe!=="1Wutc"?":terminal-single-v1":"";
+  const variant=report.terminalSetup?.primaryCloseAt!==undefined&&p.reference.timeframe===report.snapshot.timeframe?":terminal-primary-close-v1":report.terminalSetup&&report.snapshot.timeframe!=="1Wutc"?":terminal-single-v1":"";
   return `${p.entryBasis.kind}:${p.entryBasis.timeframe}:${anchor ?? p.stopBasis.anchorTs}${variant}`;
 }
 

@@ -47,15 +47,17 @@ Radar's reclaim, breakout acceptance and breakout failure are event detectors. T
 
 ### Timeframe roles
 
-| Primary | Execution | Higher context |
-| --- | --- | --- |
-| 15m | 5m | 1H |
-| 1H | 15m | 4H |
-| 4H | 1H | 1D UTC |
-| 1D UTC | 4H | 1W UTC |
-| 1W UTC | 1D UTC | 1M UTC |
+| Primary | New setup confirmation | Execution tools | Higher context |
+| --- | --- | --- | --- |
+| 15m | Completed 15m candle | 5m | 1H |
+| 1H | Completed 1H candle | 15m | 4H |
+| 4H | Completed 4H candle | 1H | 1D UTC |
+| 1D UTC | Completed daily candle | 4H | 1W UTC |
+| 1W UTC | Completed weekly candle | 1D UTC | 1M UTC |
 
 Value anchors/windows, setup expiry and entry/stop/target interpretation follow the actual frame and strategy. A completed weekly candle and the current quote have different timestamps. Chart AVWAP uses quote turnover divided by base volume over the completed candles in the selected frame from the stated anchor. If source history lacks turnover, the label identifies the HLC3 estimate. The bands show dispersion across candle averages. Market tools VWAP uses captured trades. Historical structural levels may remain useful when evaluating a new reaction.
+
+The primary close fixes the evidence cutoff for a new setup. The planner uses open and close for the body and directional change, highs and lows to test levels and locate protection, and ATR for volatility. A structural reversal against higher-timeframe context also needs directional follow-through and volume at least equal to the previous 20 consecutive primary candles' average. Finer candles can establish when already-published prices were reached. A published passive limit keeps its original entry rules.
 
 AI explanations receive the same deterministic qualification and payoff as the UI, separately from price-event progress. A confirmed retest or observed entry-area touch can still have `qualified=false` and `WAIT`. Neither establishes a venue fill. Questions about an older saved setup distinguish its assessment from current market eligibility.
 
@@ -172,7 +174,7 @@ Telegram requires the owner's existing verified chat link, enabled Telegram supp
 
 Radar alerts identify the market and quote currency, Radar ID and detector, selected boundary/direction/tolerance, primary and actual execution timeframe, stage, triggering candle OHLC, candle close and retrieval times, next requirement and expiry. The link opens that exact item after owner sign-in. A failed Radar means its ordered pattern failed; it does not report a trade loss. Same-market interruptions with the same cause are grouped into one incident, with affected Radar IDs retained; recovery has its own notice. Individual item activity remains available, including when Telegram is paused. Provider exception text and credentials are never copied into messages.
 
-Setup geometry is checked before a plan can be followed and again after price-policy confirmation. The saved price-zone policy keeps its existing 1R nearest-obstacle floor; older technical policies keep 1.5R. A distant TP cannot bypass a closer opposing level or an overlapping opposing zone. A quote crossing the first objective cannot promote a farther target to revive the same opportunity. The Terminal shows one setup or explains the market bias and why no entry qualifies. From 15m through 1D, completed higher-timeframe trend filters the direction before pricing. A sustained primary structural reversal can supersede it. If the primary entry is too distant or fails admission, a completed reaction in the same direction on the entry timeframe can supply a closer limit and its own protection. Its nearest evidenced target can stand alone when no primary target is available. The weekly setup uses weekly structure and its daily entry study.
+Setup geometry is checked before a plan can be followed and again after price-policy confirmation. The saved price-zone policy keeps its existing 1R nearest-obstacle floor for unstaged plans. Verified staged exits can take a partial TP1 below 1R when the allocation-weighted payoff reaches 1R and the first obstacle has an exit. Older technical policies keep 1.5R. A quote crossing the first objective cannot promote a farther target to revive the same opportunity. The Terminal shows one setup or explains the market bias and why no entry qualifies. From 15m through 1D, completed higher-timeframe trend filters the direction before pricing. A sustained primary structural reversal can supersede it. A completed primary-frame reaction can supply a closer limit and its own protection when the original candidate fails admission. A saved weekly plan published under the previous policy retains its original entry evidence and levels.
 
 In Alerts & activity, open the displayed PULSE bot, choose Link wallet (or `/wallet`), sign ownership in the browser and confirm the same wallet in the bot. Return to the app, check the link, select alert groups and enable notifications. Each setup, Radar and position also has an explicit Telegram switch; “Include all active watches and positions” opts in the current active items. Pause cancels queued messages while monitoring continues; enabling again does not resend historic events. The timeline shows the affected item, source time, delivery status and a link to inspect it.
 

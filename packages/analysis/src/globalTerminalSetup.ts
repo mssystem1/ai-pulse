@@ -8,9 +8,9 @@ const label=(frame:string)=>frame.replace(/utc$/,"");
 
 /** Direction is determined before pricing. Mixed structure still has a
  * directional backdrop when price and the higher-frame trend agree. */
-export function terminalSetupContext(report:GlobalReport):Setup{
+export function terminalSetupContext(report:GlobalReport,primaryCloseAt:number|null=null):Setup{
   const tf=report.snapshot.timeframe,frames=contextFrames[tf];
-  const setup:Setup={version:"terminal-single-v1",bias:"neutral",reason:"The weekly setup uses weekly structure and its daily entry study."};
+  const setup:Setup={version:"terminal-single-v1",bias:"neutral",reason:primaryCloseAt===null?"The weekly setup uses weekly structure and its daily entry study.":`New setups use the completed ${label(tf)} candle and structure.`,...(primaryCloseAt===null?{}:{primaryCloseAt})};
   if(!frames)return setup;
   const contexts=frames.flatMap(frame=>{
     const h=report.hierarchy?.find(row=>row.timeframe===frame&&row.status==="available");
@@ -29,8 +29,13 @@ export function terminalSetupContext(report:GlobalReport):Setup{
     const slow=report.indicators.ema?.find(e=>e.period===25)?.points.at(-1)?.value;
     const rsi=report.indicators.rsi.points.at(-1)?.value;
     const pivots=report.indicators.pivots.filter(a=>a.kind===(primary==="long"?"high":"low")&&a.confirmedAt!==null&&previous&&(candleCloseTime(a.confirmedAt,tf)??Infinity)<=previous.ts).slice(-2);
-    if(previous&&last&&pivots.length===2&&slow!==undefined&&rsi!==undefined&&sign*(last.close-slow)>0&&sign*(rsi-50)>0&&pivots.every(p=>sign*(previous.close-p.price)>0&&sign*(last.close-p.price)>0)){
-      return {...setup,bias:primary,reason:`${label(tf)} held beyond two confirmed swing levels and agrees with EMA25 and RSI14. Higher context: ${backdrop}.`};
+    const volumeRatio=report.indicators.volumeRatio;
+    // A reversal against higher context needs follow-through in the primary
+    // candle and at least ordinary participation. Retests have their own rules.
+    const followThrough=Boolean(last&&previous&&sign*(last.close-last.open)>0&&sign*(last.close/previous.close-1)>0&&volumeRatio!==null&&volumeRatio>=1);
+    if(previous&&last&&pivots.length===2&&slow!==undefined&&rsi!==undefined&&sign*(last.close-slow)>0&&sign*(rsi-50)>0&&pivots.every(p=>sign*(previous.close-p.price)>0&&sign*(last.close-p.price)>0)&&(primaryCloseAt===null||followThrough)){
+      const participation=primaryCloseAt===null?"":` Volume was ${volumeRatio!.toFixed(2)}× the previous 20 bars.`;
+      return {...setup,bias:primary,reason:`${label(tf)} held beyond two confirmed swing levels and agrees with EMA25 and RSI14.${participation} Higher context: ${backdrop}.`};
     }
   }
   const side=directional[0]?.side;
