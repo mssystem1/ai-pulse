@@ -23,6 +23,7 @@ const endedStates=new Set(["expired","invalidated","completed","entry_observed"]
 /** Describe a saved setup as a conditional plan, using the same admission gate
  * the trade card uses. The quote is context; distance never promotes an entry. */
 export function terminalSetupEntryNotice(report:GlobalReport,options:Options={}):TerminalSetupEntryNotice|null{
+  if(report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed")return null;
   const plan=report.discretionaryPlan;if(!plan)return null;
   const now=options.now??Date.now(),admission=globalSetupAdmission(report),policy=plan.executionPolicy;
   const savedQuote=report.currentMarket?.quote,quote=options.quote===undefined?(savedQuote?{price:savedQuote.price,ts:savedQuote.ts}:null):options.quote;

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AppConfig } from "@pulse/config";
-import { createTerminalMarketSnapshot, advanceTerminalRadar, newTerminalRadar, restoreGlobalScenarioBoundPlan, advanceGlobalScenario, newGlobalScenario } from "@pulse/analysis";
-import { fetchTerminalTapeoutComponent, buildMarketContext, getTicker } from "@pulse/market";
+import { createTerminalMarketSnapshot, advanceTerminalRadar, newTerminalRadar, restoreGlobalScenarioBoundPlan, advanceGlobalScenario, newGlobalScenario, isGlobalScenarioTerminal } from "@pulse/analysis";
+import { fetchTerminalTapeoutComponent, buildMarketContext, getTicker, type getHistoricalCandles } from "@pulse/market";
 import { globalSetupAdmission, terminalFrameProfile, type TerminalMarketSnapshot, type TerminalRadarDefinition, type TerminalRadarState, type TerminalTapeoutComponent } from "@pulse/domain";
 import { GlobalReportSchema, GlobalScenarioSchema, type GlobalAssessment, type GlobalReport, type GlobalScenario } from "@pulse/schemas";
 import { recheckSavedGlobalReport } from "./globalAssessmentRoutes.js";
@@ -11,6 +11,7 @@ import { inspectTelegramConfiguration } from "./telegram.js";
 import { StoreRedis } from "./storeRedis.js";
 import { createGlobalScenarioStore, GlobalScenarioHistoryUnavailableError, reconcileGlobalScenarioAssessment, type GlobalScenarioStore } from "./globalScenarioStore.js";
 import { terminalPricePathEvents } from "./terminalPricePath.js";
+import { retainTerminalWeeklySetup } from "./terminalWeeklySetup.js";
 import { createTerminalLiveCandles } from "./terminalLiveCandle.js";
 import type { TerminalMarketHistory } from "./terminalMarketHistory.js";
 import { coalesceTerminalIncident, formatTerminalNotification, terminalDependencyIssue, terminalNotificationConsent, terminalRadarNotification, terminalRadarSourceIssue, type TerminalNotificationActivity, type TerminalNotificationIssue } from "./terminalNotifications.js";
@@ -43,6 +44,7 @@ export type TerminalDependencies = {
   recheckMarket?: typeof buildMarketContext;
   quote?: typeof getTicker;
   candles?: NonNullable<Parameters<typeof createTerminalLiveCandles>[0]>["load"];
+  weeklyHistoryCandles?: typeof getHistoricalCandles;
   history?: () => TerminalMarketHistory;
   tapeout?: () => Promise<TerminalTapeoutComponent>;
   now?: () => number;
@@ -154,9 +156,22 @@ export class TerminalRuntime {
    * clone may receive durable opportunity prices, clocks and terminal state. */
   async bindOwnerSnapshot(owner: string, raw: TerminalMarketSnapshot) {
     const snapshot = structuredClone(raw);
-    await this.seedWatchedScenario(owner, snapshot);
-    await this.scenarios.applyToReport(this.scenarioScope(owner), snapshot.report, (report, definition) =>
-      terminalPricePathEvents(report, definition, Date.parse(report.snapshot.observedAt), report.snapshot.priceCurrency));
+    const scope=this.scenarioScope(owner);
+    const workspace=snapshot.timeframe==="1Wutc"&&snapshot.report.terminalSetup?await this.store.get(owner):null;
+    const restored=workspace?await retainTerminalWeeklySetup(scope,snapshot.report,workspace,this.scenarios,this.deps.weeklyHistoryCandles):null;
+    if(restored)snapshot.report=restored;
+    else{
+      await this.seedWatchedScenario(owner, snapshot);
+      await this.scenarios.applyToReport(scope, snapshot.report, (report, definition) =>
+        terminalPricePathEvents(report, definition, Date.parse(report.snapshot.observedAt), report.snapshot.priceCurrency));
+    }
+    const scenario=snapshot.report.scenario,instId=snapshot.instId,previousId=workspace?.weeklySetupIds?.[instId];
+    if(workspace&&scenario&&(!isGlobalScenarioTerminal(scenario)||scenario.outcome?.kind==="ambiguous_bar")&&previousId!==scenario.scenarioId){
+      await this.store.mutate(owner,value=>{
+        if(value.weeklySetupIds?.[instId]!==previousId)return false;
+        (value.weeklySetupIds??={})[instId]=scenario.scenarioId;
+      });
+    }
     return snapshot;
   }
   async ownerSnapshot(owner: string, instId: string, timeframe: string) { return this.bindOwnerSnapshot(owner, await this.snapshot(instId, timeframe)); }

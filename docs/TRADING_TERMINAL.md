@@ -59,7 +59,9 @@ Value anchors/windows, setup expiry and entry/stop/target interpretation follow 
 
 AI explanations receive the same deterministic qualification and payoff as the UI, separately from price-event progress. A confirmed retest or observed entry-area touch can still have `qualified=false` and `WAIT`. Neither establishes a venue fill. Questions about an older saved setup distinguish its assessment from current market eligibility.
 
-Published opportunities are bound to a durable owner-scoped scenario ledger. Refresh updates market evidence while preserving the same opportunity's original prices, targets, start time and deadlines. Reaching its first target before entry ends that opportunity; replacing it with a farther target cannot revive it. The entry deadline can be earlier than the overall setup expiry. Existing followed reports seed their original history during migration. Previously unindexed, unfollowed Terminal views cannot be reconstructed retroactively.
+Published opportunities are bound to a durable owner-scoped scenario ledger. Refresh updates market evidence while preserving the original prices, targets, start time and deadlines. The saved execution policy determines whether a target reached before entry ends the opportunity. The entry deadline can be earlier than the overall setup expiry. Recovery uses retained scenario records and verified market history.
+
+The weekly chart retains its published plan while the entry is pending or the observed price path still has an outstanding allocation. Entry expiry applies before an entry price is observed. Afterward, the original hard stop and targets govern price tracking. When a daily candle puts entry and an exit in the same interval, PULSE uses complete five-minute Spot history when available to resolve the order. The chart marks each reached target and shows the remaining planned allocation. Record actual exchange fills separately in My open positions.
 
 ## Data and Tapeout boundaries
 

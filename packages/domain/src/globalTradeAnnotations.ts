@@ -31,7 +31,7 @@ function ledgerGap(top:number,bottom:number,height:number,occupied:Array<{top:nu
 export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions){
   if(report.terminalSetup?.rejection)return "";
   const cards=globalTradeCards(report),card=selectedCard(report,options);
-  const zh=report.lang==="zh",blocked=Boolean(report.discretionaryPlan)&&!globalSetupAdmission(report).geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
+  const zh=report.lang==="zh",tracking=report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed",blocked=Boolean(report.discretionaryPlan)&&!globalSetupAdmission(report).geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
   const txt=(x:number,y:number,s:unknown,color="#c9d8e9",size=10,anchor="start")=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="${size}">${escape(s)}</text>`;
   const p=card?.plan;
   if(!card||!p?.referenceEntry||p.referenceStop===null){
@@ -44,7 +44,7 @@ export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordina
   const rowBand=(index:number)=>zones?(index===0?zones.entry:index===1?zones.stop:zones.targets[index-2]):undefined;
   const rowText=(index:number)=>{const zone=rowBand(index);return zone?globalPriceBandText(report,zone):index===0?card.entry:price(rows[index].price);};
   let svg=`<g data-trade-plan="${escape(card.key)}" data-confirmed="${card.confirmed}" data-price-labels="exact">`;
-  if(p.state==="avoid")svg+=txt(g.historyEnd+12,g.top+22,zh?"\u65e0\u65b0\u5165\u573a / \u4ec5\u4f9b\u590d\u6838":"NO ENTRY / REFERENCES FOR REVIEW","#ffcb76",9);
+  if(p.state==="avoid"&&!tracking)svg+=txt(g.historyEnd+12,g.top+22,zh?"\u65e0\u65b0\u5165\u573a / \u4ec5\u4f9b\u590d\u6838":"NO ENTRY / REFERENCES FOR REVIEW","#ffcb76",9);
   // Start at the conditional entry. Connecting today's close to a remote entry
   // invents an unsupported pullback/rebound forecast, even with a dashed line.
   const projectionColor=card.side==="long"?"#53dabb":"#f0738c";
@@ -81,7 +81,7 @@ export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordina
   const ledgerY=ledgerGap(g.top,g.bottom,ledgerHeight,occupied,mean>(g.top+g.bottom)/2),lx=g.historyEnd+14,lw=Math.max(100,future-30);
   if(ledgerY!==null){
   svg+=`<g data-trade-price-ledger="${escape(card.key)}" data-layout-status="clear-forecast-gap"><rect x="${lx}" y="${ledgerY}" width="${lw}" height="${ledgerHeight}" rx="5" fill="#0f1c2b" fill-opacity=".96" stroke="#3b4c60"/>`;
-  const heading=blocked?`${card.side==="long"?"LONG":"SHORT"} / NO ENTRY`:report.discretionaryPlan?`CONDITIONAL ${card.side==="long"?"LONG":"SHORT"}`:`${card.side==="long"?"LONG / BUY":"SHORT / SELL"} · ${card.confirmed?zh?"已确认":"signal confirmed":zh?"计划":"planned"}`;
+  const heading=tracking?`${card.side.toUpperCase()} / ENTRY OBSERVED`:blocked?`${card.side==="long"?"LONG":"SHORT"} / NO ENTRY`:report.discretionaryPlan?`CONDITIONAL ${card.side==="long"?"LONG":"SHORT"}`:`${card.side==="long"?"LONG / BUY":"SHORT / SELL"} · ${card.confirmed?zh?"已确认":"signal confirmed":zh?"计划":"planned"}`;
   svg+=txt(lx+10,ledgerY+17,zh&&blocked?"无新入场 / 仅供复核":heading,blocked?"#ffcb76":card.side==="long"?"#53dabb":"#f0738c",11);
   rows.forEach((row,i)=>{svg+=txt(lx+10,ledgerY+37+i*18,row.role,row.color,10)+txt(lx+lw-9,ledgerY+37+i*18,rowText(i),row.color,zones?9:10,"end");});
   if(zones)svg+=txt(lx+10,ledgerY+37+rows.length*18,`${zh?"硬止损":"Hard SL"}: ${price(p.referenceStop)}`,"#f0738c",10);

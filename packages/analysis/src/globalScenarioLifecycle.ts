@@ -12,9 +12,13 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const terminal = (s: GlobalScenario["state"]) => s === "invalidated" || s === "expired" || s === "completed";
 export const isGlobalScenarioTerminal = (s: GlobalScenario) => terminal(s.state);
 
+export function globalScenarioId(input: Pick<DefinitionInput,"market"|"timeframe"|"family"|"side"|"policyId"|"configurationKey"|"sourceKey">) {
+  return `gsc_${digest([input.market, input.timeframe, input.family, input.side, input.policyId, input.configurationKey, input.sourceKey])}`;
+}
+
 /** Identity is the source premise. Rendering time and moving EMA prices are not new trades. */
 export function createGlobalScenarioDefinition(input: DefinitionInput): GlobalScenarioDefinition {
-  const scenarioId = `gsc_${digest([input.market, input.timeframe, input.family, input.side, input.policyId, input.configurationKey, input.sourceKey])}`;
+  const scenarioId = globalScenarioId(input);
   const revisionId = `gsr_${digest([scenarioId, input.entryZone, input.hardStop, input.targets, input.sourceBoundary, input.sourceLower, input.sourceUpper, input.sourcePrice, input.stopBasis, input.mode, input.confirmationBars, input.fillWindowMs])}`;
   return GlobalScenarioDefinitionSchema.parse({ ...input, version: "scenario-definition-v1", scenarioId, revisionId });
 }

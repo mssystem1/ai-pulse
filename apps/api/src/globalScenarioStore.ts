@@ -11,6 +11,7 @@ export type GlobalScenarioScope = Readonly<{ ownerWallet: string; networkKey: st
 export type GlobalScenarioRecord = {
   version: "scenario-record-v1"; revision: number; snapshot: GlobalScenario;
   boundPlan?: NonNullable<GlobalReport["discretionaryPlan"]>;
+  refinement?: { ambiguousAt: number; verifiedThrough: number; interval: "5m" };
 };
 
 /** Merge owner observations without letting a slow concurrent request authorize
@@ -42,10 +43,13 @@ export function reconcileGlobalScenarioAssessment(saved: GlobalReport, assessmen
 }
 export interface GlobalScenarioStorage {
   read(key: string): Promise<GlobalScenarioRecord | null>;
+  readMany?(keys: string[]): Promise<(GlobalScenarioRecord | null)[]>;
   compareAndSet(key: string, expectedRevision: number, value: GlobalScenarioRecord, ttlSeconds: number): Promise<boolean>;
 }
 export interface GlobalScenarioStore {
   get(scope: GlobalScenarioScope, scenarioId: string): Promise<GlobalScenarioRecord | null>;
+  getMany(scope: GlobalScenarioScope, scenarioIds: string[]): Promise<GlobalScenarioRecord[]>;
+  refineAmbiguity(scope: GlobalScenarioScope, scenarioId: string, events: readonly GlobalScenarioEvent[], asOf: number): Promise<GlobalScenarioRecord | null>;
   advance(scope: GlobalScenarioScope, definition: GlobalScenarioDefinition, events: readonly GlobalScenarioEvent[], asOf: number, boundPlan?: NonNullable<GlobalReport["discretionaryPlan"]>): Promise<GlobalScenarioRecord>;
   applyToReport(scope: GlobalScenarioScope, report: GlobalReport, observe?: GlobalScenarioReportObserver): Promise<void>;
 }
@@ -87,8 +91,9 @@ redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
 return 1`;
 
 export class RedisGlobalScenarioStorage implements GlobalScenarioStorage {
-  constructor(private redis: Pick<StoreRedis, "get" | "eval">) {}
+  constructor(private redis: Pick<StoreRedis, "get" | "eval"> & Partial<Pick<StoreRedis,"getMany">>) {}
   async read(key: string) { return this.redis.get<GlobalScenarioRecord>(key); }
+  async readMany(keys: string[]) { return this.redis.getMany ? this.redis.getMany<GlobalScenarioRecord>(keys) : Promise.all(keys.map(key=>this.read(key))); }
   async compareAndSet(key: string, expectedRevision: number, value: GlobalScenarioRecord, ttlSeconds: number) {
     const result = Number(await this.redis.eval(CAS, [key], [String(expectedRevision), JSON.stringify(value), String(ttlSeconds)]));
     if (result < 0) throw new Error("Stored scenario revision is invalid");
@@ -107,24 +112,43 @@ export function globalScenarioStore(storage: GlobalScenarioStorage, options: { n
     if (late && previous.events.length >= 256) throw new GlobalScenarioHistoryUnavailableError();
     return late;
   };
-  async function read(scope: GlobalScenarioScope, scenarioId: string) {
-    const record = await storage.read(key(scope, scenarioId));
+  function validated(record: GlobalScenarioRecord | null) {
     if (record && (record.version !== "scenario-record-v1" || !Number.isInteger(record.revision) || record.revision < 1 || !GlobalScenarioSchema.safeParse(record.snapshot).success)) {
       throw new Error("Stored scenario is invalid; refusing to reset its history");
     }
     return record;
   }
-  async function write(scope: GlobalScenarioScope, snapshot: GlobalScenario, previous: GlobalScenarioRecord | null, boundPlan?: NonNullable<GlobalReport["discretionaryPlan"]>) {
+  async function read(scope: GlobalScenarioScope, scenarioId: string) {
+    return validated(await storage.read(key(scope, scenarioId)));
+  }
+  async function write(scope: GlobalScenarioScope, snapshot: GlobalScenario, previous: GlobalScenarioRecord | null, boundPlan?: NonNullable<GlobalReport["discretionaryPlan"]>, refinement?: GlobalScenarioRecord["refinement"]) {
     GlobalScenarioSchema.parse(snapshot);
     const record: GlobalScenarioRecord = {
       version: "scenario-record-v1", revision: (previous?.revision ?? 0) + 1, snapshot,
       ...(previous?.boundPlan ?? boundPlan ? { boundPlan: structuredClone(previous?.boundPlan ?? boundPlan!) } : {}),
+      ...(refinement ?? previous?.refinement ? { refinement: refinement ?? previous?.refinement } : {}),
     };
     const ttl = Math.max(retention, Math.ceil((snapshot.expiresAt + snapshot.definition.fillWindowMs - snapshot.updatedAt) / 1_000));
     return await storage.compareAndSet(key(scope, snapshot.scenarioId), previous?.revision ?? 0, record, ttl) ? record : null;
   }
   return {
     get: read,
+    async getMany(scope, scenarioIds) {
+      const keys=scenarioIds.map(id=>key(scope,id));
+      const records=storage.readMany?await storage.readMany(keys):await Promise.all(keys.map(k=>storage.read(k)));
+      return records.map(validated).filter((record):record is GlobalScenarioRecord=>record!==null);
+    },
+    async refineAmbiguity(scope, scenarioId, events, asOf) {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const previous=await read(scope,scenarioId),outcome=previous?.snapshot.outcome;
+        if (!previous || outcome?.kind!=="ambiguous_bar" || asOf<previous.snapshot.updatedAt) return previous;
+        const replayed=advanceGlobalScenario(previous.snapshot.definition,null,events,asOf);
+        if(replayed.outcome?.kind==="ambiguous_bar"||replayed.entryObservedAt===undefined)return previous;
+        const saved=await write(scope,replayed,previous,undefined,{ambiguousAt:outcome.at,verifiedThrough:Math.floor(asOf/300_000)*300_000,interval:"5m"});
+        if(saved)return saved;
+      }
+      throw new Error("Scenario history changed concurrently; retry the report");
+    },
     async advance(scope, definition, events, asOf, boundPlan) {
       for (let attempt = 0; attempt < 12; attempt++) {
         const previous = await read(scope, definition.scenarioId);
