@@ -17,7 +17,8 @@ test("AVWAP uses quote turnover and base quantity from the same anchored candles
     {...candle(2,90,0),quoteVolume:0},
   ];
   const exact=globalSetupVwap(bars,anchor,"1H")!;
-  assert.equal(exact.basis,"primary_quote_base");
+  assert.equal(exact.quoteVolumeWeighted,true);
+  assert.equal(exact.basis,undefined,"Clients that only know the optional HLC3 basis can still parse exact values");
   assert.deepEqual(exact.points.map(p=>p.value),[20,42.5,42.5]);
   const estimated=globalSetupVwap(bars.map((bar,i)=>i===1?{...bar,quoteVolume:undefined}:bar),anchor,"1H")!;
   assert.equal(estimated.basis,"primary_hlc3_volume");

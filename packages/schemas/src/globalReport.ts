@@ -117,6 +117,7 @@ export const GlobalIndicatorsSchema = z.object({
   fibonacci: z.array(z.object({ ratio: z.number(), price, anchorIds: z.tuple([z.string(), z.string()]) })),
   vwap: z.object({ anchorId: z.string(), points: z.array(seriesPoint), anchorTs: time.optional(), knownAt: time.optional(),
     basis: z.enum(["primary_hlc3_volume", "primary_quote_base"]).optional(),
+    quoteVolumeWeighted: z.literal(true).optional(),
     anchorReason:z.enum(["session_open","week_open","swing_low","swing_high","cycle_low","cycle_high"]).optional(),selectedAt:time.optional(),
     bands: z.array(z.object({ multiple: z.union([z.literal(1),z.literal(2),z.literal(3)]), upper: z.array(seriesPoint), lower: z.array(seriesPoint) })).optional(),
   }).nullable(),

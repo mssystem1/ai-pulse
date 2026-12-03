@@ -32,7 +32,7 @@ export function globalSetupVwap(candles:readonly GlobalCandle[],anchor:Pick<Glob
     const average=(c.quoteVolume??0)/c.volume,tolerance=1e-8*c.high;
     return c.quoteVolume!==undefined&&average>=c.low-tolerance&&average<=c.high+tolerance;
   });
-  const basis=exact?"primary_quote_base":"primary_hlc3_volume";
+  const sourceBasis=exact?{quoteVolumeWeighted:true as const}:{basis:"primary_hlc3_volume" as const};
   const points:Point[]=[],bands=([1,2,3] as const).map(multiple=>({multiple,upper:[] as Point[],lower:[] as Point[]}));
   let total=0,mean=0,m2=0;
   for(const c of source){
@@ -47,7 +47,7 @@ export function globalSetupVwap(candles:readonly GlobalCandle[],anchor:Pick<Glob
     points.push({ts:c.ts,value:rounded(mean)});
     for(const band of bands){band.upper.push({ts:c.ts,value:rounded(mean+band.multiple*sd)});band.lower.push({ts:c.ts,value:rounded(mean-band.multiple*sd)});}
   }
-  return points.length?{anchorId:anchor.id,anchorTs:anchor.ts,knownAt,basis,points,bands}:null;
+  return points.length?{anchorId:anchor.id,anchorTs:anchor.ts,knownAt,...sourceBasis,points,bands}:null;
 }
 
 /** Different horizons answer different location questions. Calendar VWAP is
