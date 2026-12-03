@@ -86,6 +86,10 @@ export function terminalIndicatorSeries(study: TerminalChartIndicator): Array<{ 
  * to the candle axis. Inspect mode retains the original execution clock. */
 export function terminalIndicatorPrimaryClock(study: TerminalChartIndicator, candles: readonly {ts:number}[], timeframe:string): TerminalChartIndicator {
   if(!candles.length)return {...study,points:[]};
+  if(study.sourceKind==="completed-ohlcv"){
+    const points=new Map(study.points.map(point=>[point.ts,point]));
+    return {...study,bucketMs:undefined,points:candles.map(candle=>points.get(candle.ts)??{ts:candle.ts})};
+  }
   const slots=candles.map(c=>({start:c.ts,end:candleCloseTime(c.ts,timeframe)})).filter((s):s is {start:number;end:number}=>s.end!==null);
   const last=slots.at(-1);if(last){const end=candleCloseTime(last.end,timeframe);if(end!==null)slots.push({start:last.end,end});}
   const sampled=new Map<number,TerminalChartIndicator["points"][number]>();let index=0;

@@ -7,7 +7,7 @@ export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boole
 export function globalDefaultChartLayers(report:GlobalReport){
   if(report.tier==="pro"&&report.decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&report.indicators.ema?.some(e=>e.points.length))return {
     studyScale:"context" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
-    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:true,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
+    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:!report.terminalSetup,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
   };
   return globalStructureChartLayers(report);
 }

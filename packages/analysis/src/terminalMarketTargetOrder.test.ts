@@ -15,7 +15,7 @@ const now = Date.parse(fixture.observedAt), instId = "BTC-USDT";
 // its assessment from OKX candles actually closed by that observation clock.
 test("BTC daily and weekly Terminal snapshots keep canonical target order and their own stop sources", async () => {
   const expected = [
-    {timeframe:"1D", execution:"4H", close:59374.2, entry:59091.7, stop:58516.358431, targets:[60782.7,61273.9,65490.3]},
+    {timeframe:"1D", execution:"4H", close:59374.2, entry:61661.7, stop:62266.6884332, targets:[59111.2,58952.6]},
     {timeframe:"1W", execution:"1Dutc", close:61268.8, entry:61272.9, stop:62801.1445932, targets:[60000,59575.8,39566.8]},
   ];
   for (const e of expected) {
@@ -34,6 +34,8 @@ test("BTC daily and weekly Terminal snapshots keep canonical target order and th
     });
     const {report} = snapshot, plan = report.discretionaryPlan;
     assert.ok(plan);
+    assert.equal(plan.side,"short");
+    assert.equal(report.alternatePlan,undefined);
     assert.ok(report.candles.length > 400, "Completed price history must reach the chart and indicator engine");
     assert.equal(report.snapshot.price,e.close);
     assert.equal(plan.entry,e.entry);

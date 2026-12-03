@@ -19,7 +19,7 @@ export function globalDecision(report:GlobalReport) {
   const trigger=report.levels.find(l=>l.id===p.triggerLevelId)?.price,boundary=report.levels.find(l=>l.id===p.invalidationLevelId)?.price;
   const targets=p.targetIds.flatMap(id=>report.levels.find(l=>l.id===id)??[]),side=report.discretionaryPlan?.side??p.side,verb=side==="short"?zh?"卖出":"sell":zh?"买入":"buy";
   const eligibility=globalEligibility(report),relation=globalContextRelation(report,side),contextBlocks=globalContextRequired(report)&&["opposing","unavailable"].includes(relation);
-  const qualified=eligibility==="technical_valid"&&!p.blockers.includes("entry_price")&&!contextBlocks;
+  const qualified=!report.terminalSetup?.rejection&&eligibility==="technical_valid"&&!p.blockers.includes("entry_price")&&!contextBlocks;
   const currentAction=qualified?side==="long"?"BUY":"SELL":"WAIT";
   const limitPolicy=report.discretionaryPlan?.executionPolicy;
   const limitPlanReady=Boolean(limitPolicy?.mode==="passive_limit"&&!contextBlocks&&limitPolicy.expiresAt>Date.parse(report.snapshot.observedAt)&&globalSetupAdmission(report).geometryEligible);

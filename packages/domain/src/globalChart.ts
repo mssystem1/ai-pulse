@@ -288,7 +288,16 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
     svg += `<rect x="${cx - candleWidth / 2}" y="${priceBottom - vh}" width="${candleWidth}" height="${vh}" fill="${color}" opacity=".2"/>` + line(cx, y(c.high), cx, y(c.low), color, .8) + `<rect x="${cx - candleWidth / 2}" y="${Math.min(y(c.open), y(c.close))}" width="${candleWidth}" height="${Math.max(.8, Math.abs(y(c.close) - y(c.open)))}" fill="${color}"/>`;
   }
   svg += `<defs><clipPath id="global-series-clip"><rect x="${left}" y="${top}" width="${historyEnd-left}" height="${priceBottom-top}"/></clipPath></defs>`;
-  const drawSeries = (points: Array<{ts:number;value:number}>, color: string, dash = "") => {const visible=visiblePoints(points);if (visible.length) svg += `<polyline clip-path="url(#global-series-clip)" points="${visible.map(p => `${x(p.ts)},${y(p.value)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="1.4"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`; };
+  const candleTimes=new Set(candles.map(c=>c.ts));
+  const drawSeries = (points: Array<{ts:number;value:number}>, color: string, dash = "") => {
+    const segments:Array<typeof points>=[];
+    for(const point of visiblePoints(points).filter(p=>candleTimes.has(p.ts))){
+      const previous=segments.at(-1)?.at(-1);
+      if(!previous||candleCloseTime(previous.ts,report.snapshot.timeframe)!==point.ts)segments.push([]);
+      segments.at(-1)!.push(point);
+    }
+    for(const segment of segments)svg += `<polyline clip-path="url(#global-series-clip)" points="${segment.map(p => `${x(p.ts)},${y(p.value)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="1.4"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
+  };
   const smaColors = ["#ffcb76", "#b790ff", "#59c2ee", "#e593c2", "#71969b"];
   report.indicators.sma.forEach((s, i) => { if (periods.includes(s.period)) drawSeries(s.points, smaColors[i]); });
   if (pro && layers.regression && report.indicators.regression) for (const series of [report.indicators.regression.upper, report.indicators.regression.mid, report.indicators.regression.lower]) drawSeries(series, "#31b8da", "4 3");

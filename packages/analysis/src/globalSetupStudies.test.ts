@@ -3,12 +3,35 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {candleCloseTime,GlobalReportSchema,type GlobalCandle} from "@pulse/schemas";
 import {globalDefaultChartLayers,globalStructureChartLayers,globalReportChartSvg,globalSetupStudySeries,globalSetupWindow} from "@pulse/domain";
-import {globalSetupEmas,globalSetupVwap} from "./globalSetupStudies.js";
-import {prepareGlobalReport,globalContextTimeframe} from "./globalReport.js";
+import {globalSetupEmas,globalSetupVwap,globalHorizonVwap} from "./globalSetupStudies.js";
+import {prepareGlobalReport,globalContextTimeframe,globalSma,globalWilderIndicators} from "./globalReport.js";
 
 const hour=3_600_000;
 const candle=(i:number,price:number,volume=1):GlobalCandle=>({ts:i*hour,open:price,high:price,low:price,close:price,volume,confirmed:true});
 const anchor={id:"observed-low",ts:0,price:10,kind:"low" as const,confirmedAt:hour};
+
+test("AVWAP uses quote turnover and base quantity from the same anchored candles",()=>{
+  const bars=[
+    {...candle(0,40),low:10,quoteVolume:20},
+    {...candle(1,30,3),high:60,quoteVolume:150},
+    {...candle(2,90,0),quoteVolume:0},
+  ];
+  const exact=globalSetupVwap(bars,anchor,"1H")!;
+  assert.equal(exact.basis,"primary_quote_base");
+  assert.deepEqual(exact.points.map(p=>p.value),[20,42.5,42.5]);
+  const estimated=globalSetupVwap(bars.map((bar,i)=>i===1?{...bar,quoteVolume:undefined}:bar),anchor,"1H")!;
+  assert.equal(estimated.basis,"primary_hlc3_volume");
+  assert.notEqual(estimated.points.at(-1)?.value,42.5);
+  assert.equal(globalHorizonVwap(bars,[anchor],"1H"),null,"Missing the required week-open candle cannot turn weekly VWAP into a swing study");
+});
+
+test("completed SMA, RSI and ATR restart their warmup across missing candles",()=>{
+  const bars=[...Array.from({length:20},(_,i)=>candle(i,100+i)),...Array.from({length:15},(_,i)=>candle(22+i,200+i))];
+  const {atr,rsi}=globalWilderIndicators(bars,"1H");
+  assert.equal(globalSma(bars,3,"1H").find(p=>p.ts>=22*hour)?.ts,24*hour);
+  assert.deepEqual(atr.find(p=>p.ts>=22*hour),{ts:35*hour,value:0.928571428571});
+  assert.deepEqual(rsi.find(p=>p.ts>=22*hour),{ts:36*hour,value:100});
+});
 
 test("anchored bands match an independently calculated weighted source-price variance",()=>{
   const bars=[candle(0,10,1),candle(1,20,3),candle(2,100,0)],vwap=globalSetupVwap(bars,anchor,"1H")!;

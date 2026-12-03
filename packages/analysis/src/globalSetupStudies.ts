@@ -18,9 +18,8 @@ export function globalSetupEmas(candles:readonly GlobalCandle[],timeframe:string
   });
 }
 
-/** Anchored, volume-weighted HLC3 and population deviation of those source
- * candle prices. This is not a trade-level volume profile or XO's unknown
- * drawing settings. Preserve when the anchor first became observable. */
+/** Cumulative quote turnover divided by base quantity, with dispersion of
+ * per-candle VWAPs. Older source histories can only estimate from HLC3. */
 export function globalSetupVwap(candles:readonly GlobalCandle[],anchor:Pick<GlobalAnchor,"id"|"ts"|"confirmedAt">|undefined,timeframe:string):GlobalReport["indicators"]["vwap"]{
   if(!anchor||anchor.confirmedAt===null)return null;
   const knownAt=candleCloseTime(anchor.confirmedAt,timeframe),last=candles.at(-1),through=last?candleCloseTime(last.ts,timeframe):null;
@@ -28,11 +27,17 @@ export function globalSetupVwap(candles:readonly GlobalCandle[],anchor:Pick<Glob
   const source=candles.filter(c=>c.ts>=anchor.ts);
   // A missing segment makes the anchor's cumulative calculation incomplete.
   if(source.some((c,i)=>i>0&&candleCloseTime(source[i-1].ts,timeframe)!==c.ts))return null;
+  const exact=source.every(c=>{
+    if(c.volume===0)return !c.quoteVolume;
+    const average=(c.quoteVolume??0)/c.volume,tolerance=1e-8*c.high;
+    return c.quoteVolume!==undefined&&average>=c.low-tolerance&&average<=c.high+tolerance;
+  });
+  const basis=exact?"primary_quote_base":"primary_hlc3_volume";
   const points:Point[]=[],bands=([1,2,3] as const).map(multiple=>({multiple,upper:[] as Point[],lower:[] as Point[]}));
   let total=0,mean=0,m2=0;
   for(const c of source){
     if(c.volume>0){
-      const price=(c.high+c.low+c.close)/3,next=total+c.volume,delta=price-mean;
+      const price=exact?c.quoteVolume!/c.volume:(c.high+c.low+c.close)/3,next=total+c.volume,delta=price-mean;
       if(total===0){mean=price;m2=0;}else{mean+=delta*c.volume/next;m2+=c.volume*delta*(price-mean);}
       total=next;
     }
@@ -42,7 +47,7 @@ export function globalSetupVwap(candles:readonly GlobalCandle[],anchor:Pick<Glob
     points.push({ts:c.ts,value:rounded(mean)});
     for(const band of bands){band.upper.push({ts:c.ts,value:rounded(mean+band.multiple*sd)});band.lower.push({ts:c.ts,value:rounded(mean-band.multiple*sd)});}
   }
-  return points.length?{anchorId:anchor.id,anchorTs:anchor.ts,knownAt,basis:"primary_hlc3_volume",points,bands}:null;
+  return points.length?{anchorId:anchor.id,anchorTs:anchor.ts,knownAt,basis,points,bands}:null;
 }
 
 /** Different horizons answer different location questions. Calendar VWAP is
@@ -54,6 +59,7 @@ export function globalHorizonVwap(candles:readonly GlobalCandle[],pivots:readonl
   if(frame.unit==="minute"||frame.unit==="hour"&&frame.count===1){
     const d=new Date(last.ts),day=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()),start=frame.unit==="minute"?day:day-(d.getUTCDay()+6)%7*86400000;
     const first=candles.find(c=>c.ts===start);if(first){anchor={id:`${frame.unit==="minute"?"session":"week"}-open-${start}`,ts:start,confirmedAt:start};reason=frame.unit==="minute"?"session_open":"week_open";}
+    if(!anchor)return null;
   }
   if(!anchor){
     const window=frame.unit==="week"?260:frame.unit==="day"?260:180,first=candles.at(-Math.min(window,candles.length))!.ts;

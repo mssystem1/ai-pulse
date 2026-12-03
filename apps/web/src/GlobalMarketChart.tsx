@@ -2,7 +2,7 @@ import {globalChartColor,themeGlobalChartSvg} from "./globalChartTheme";
 import {useGlobalChartAppearance} from "./useGlobalChartAppearance";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries, LineSeries, ColorType, type UTCTimestamp, type AutoscaleInfo, type Time, type IPriceLine } from "lightweight-charts";
-import { parseCandleTimeframe, globalChartAnnotations, globalReportChartSvg, globalFibonacciAnchors, globalTradeCards, globalLabel, globalPrice, globalTimeframeLabel, globalTradePlan, globalSetupMap, globalSetupWindow, type GlobalReport, type GlobalChartLayers } from "@pulse/domain";
+import { candleCloseTime, parseCandleTimeframe, globalChartAnnotations, globalReportChartSvg, globalFibonacciAnchors, globalTradeCards, globalLabel, globalPrice, globalTimeframeLabel, globalTradePlan, globalSetupMap, globalSetupWindow, type GlobalReport, type GlobalChartLayers } from "@pulse/domain";
 import {globalOrderFlowLines,globalOrderFlowStudy,globalOrderFlowCoverageLabel} from "@pulse/domain";
 import {GlobalExportButton} from "./GlobalExportButton";
 import type {ReportExportAccess} from "./reportDownload";
@@ -18,6 +18,15 @@ import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,
 
 const terminalPriceForIndicator=(value:number)=>value.toLocaleString(undefined,{maximumFractionDigits:4});
 const stamp = (ts: number) => Math.floor(ts / 1000) as UTCTimestamp;
+function completedStudyData(points: Array<{ts:number;value:number}>, candles: readonly {ts:number}[], timeframe:string){
+  const byTime=new Map(points.map(p=>[p.ts,p.value]));
+  return candles.flatMap((c,i)=>{
+    const next=i?candleCloseTime(candles[i-1].ts,timeframe):null;
+    const value=byTime.get(c.ts);
+    const reading=value===undefined?{time:stamp(c.ts)}:{time:stamp(c.ts),value};
+    return next!==null&&next<c.ts?[{time:stamp(next)},reading]:[reading];
+  });
+}
 const palette = ["#ffcb76", "#b790ff", "#59c2ee", "#e593c2", "#71969b"];
 const noTerminalIndicators:TerminalChartIndicator[]=[];
 const chartOptions = { layout: { background: { type: ColorType.Solid, color: "#0d1420" }, textColor: "#8d9cb3", fontSize: 11 }, grid: { vertLines: { visible: false }, horzLines: { color: "#263142", style: 2 } }, rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .08 } }, timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false }, autoSize: true };
@@ -31,7 +40,7 @@ function ContextChart({ report }: { report: GlobalReport }) {
     const chart = createChart(ref.current, { ...options, localization:{locale:report.lang==="zh"?"zh-CN":"en-US"}, height: 112, handleScroll: false, handleScale: false, timeScale: { visible: false }, rightPriceScale: { visible: false }, grid: { vertLines: { visible: false }, horzLines: { visible: false } } });
     const candles = report.context.candles.slice(-36), start = candles[0].ts;
     chart.addSeries(CandlestickSeries, { upColor: paint("#35d0aa"), downColor: paint("#ef6b85"), wickUpColor: paint("#35d0aa"), wickDownColor: paint("#ef6b85"), borderVisible: false }).setData(candles.map(c => ({ ...c, time: stamp(c.ts) })));
-    chart.addSeries(LineSeries, { color: paint("#b58aff"), lineWidth: 1, priceLineVisible: false, lastValueVisible: false }).setData(report.context.sma55.filter(p => p.ts >= start).map(p => ({ time: stamp(p.ts), value: p.value })));
+    chart.addSeries(LineSeries, { color: paint("#b58aff"), lineWidth: 1, priceLineVisible: false, lastValueVisible: false }).setData(completedStudyData(report.context.sma55,candles,report.context.timeframe??report.snapshot.timeframe));
     chart.timeScale().fitContent(); return () => chart.remove();
   }, [report,appearance]);
   const agreement=globalContextLine(report,globalTradePlan(report).side);
@@ -141,23 +150,23 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     };
     updateForming.current(formingState.current);
     const visibility: Array<(value:GlobalChartLayers)=>void> = [];
-    const addLine = (points: Array<{ ts: number; value: number }>, color: string, pane = 0, width:1|2=1) => { const series=chart.addSeries(LineSeries, { color:paint(color), lineWidth: width, priceLineVisible: false, lastValueVisible: false,...(pane>0?{autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})}:{}) }, pane);series.setData(points.map(p => ({ time: stamp(p.ts), value: p.value })));if(pane>0)series.priceScale().applyOptions({scaleMargins:{top:0,bottom:0}}); };
+    const addLine = (points: Array<{ ts: number; value: number }>, color: string, pane = 0, width:1|2=1, guides=false) => { const series=chart.addSeries(LineSeries, { color:paint(color), lineWidth: width, priceLineVisible: false, lastValueVisible: false,...(pane>0?{autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100}})}:{}) }, pane);series.setData(guides?points.map(p => ({ time: stamp(p.ts), value: p.value })):completedStudyData(points,data,report.snapshot.timeframe));if(pane>0)series.priceScale().applyOptions({scaleMargins:{top:0,bottom:0}}); };
     const study=(points:Array<{ts:number;value:number}>,color:string,enabled:(value:GlobalChartLayers)=>boolean,width:1|2=1)=>{
       const series=chart.addSeries(LineSeries,{color:paint(color),lineWidth:width,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:()=>null,visible:enabled(layerState.current)});
-      series.setData(points.map(p=>({time:stamp(p.ts),value:p.value})));visibility.push(value=>series.applyOptions({visible:enabled(value)}));
+      series.setData(completedStudyData(points,data,report.snapshot.timeframe));visibility.push(value=>series.applyOptions({visible:enabled(value)}));
     };
     report.indicators.sma.forEach((s,i)=>study(s.points,palette[i],value=>value.sma!==false&&(s.period===55||Boolean(pro&&value.allSmas)),s.period===55?2:1));
     if(pro&&report.indicators.regression)for(const points of[report.indicators.regression.upper,report.indicators.regression.mid,report.indicators.regression.lower])study(points,"#31b8da",value=>Boolean(value.regression));
     for(const saved of globalSetupStudySeries(report,{ema:true,vwap:true,vwapBands:true})){
       const key=saved.name.startsWith("EMA")?"ema":saved.dash?"vwapBands":"vwap";
       const series=chart.addSeries(LineSeries,{color:paint(saved.color),lineWidth:saved.dash?1:2,lineStyle:saved.dash?2:0,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:()=>null,visible:Boolean(layerState.current[key]&&(key!=="vwapBands"||layerState.current.vwap))});
-      series.setData(saved.points.map(p=>({time:stamp(p.ts),value:p.value})));
+      series.setData(completedStudyData(saved.points,data,report.snapshot.timeframe));
       visibility.push(value=>series.applyOptions({visible:Boolean(value[key]&&(key!=="vwapBands"||value.vwap))}));
     }
     updateLayers.current=value=>visibility.forEach(update=>update(value));
     if (pro) {
       addLine(report.indicators.rsi.points, "#d4b479", 1);
-      for (const value of [30, 50, 70]) addLine([{ ts: data[0].ts, value }, { ts: last.ts, value }], value===30?"#355e55":value===70?"#7a4659":"#465265", 1);
+      for (const value of [30, 50, 70]) addLine([{ ts: data[0].ts, value }, { ts: last.ts, value }], value===30?"#355e55":value===70?"#7a4659":"#465265", 1, 1, true);
       chart.panes()[1]?.setHeight(170);
     }
     const displayStudy=(study:TerminalChartIndicator)=>microMode?study:terminalIndicatorPrimaryClock(study,report.candles,report.snapshot.timeframe);

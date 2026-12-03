@@ -141,3 +141,10 @@ test("daily overview does not inject minute timestamps between genuine primary c
 test("genuine missing candle intervals remain unknown rather than receiving fabricated readings",()=>{
  const day=86400000,start=Date.UTC(2026,10,7);const study:TerminalChartIndicator={id:"missing",title:"Flow",units:"BTC",status:"partial",source:"executions",windowStart:start,windowEnd:start+4*day,points:[{ts:start+day+1000,value:1},{ts:start+2*day+1000,value:2}]};assert.deepEqual(terminalIndicatorPrimaryClock(study,[{ts:start},{ts:start+2*day}],"1Dutc").points,[{ts:start+2*day,value:2}]);
 });
+
+test("price studies cannot round another frame or a forming candle onto a completed candle",()=>{
+  const start=Date.UTC(2026,10,7),day=86400000;
+  const study:TerminalChartIndicator={id:"price",title:"ATR",units:"USDT",status:"available",source:"spot",sourceKind:"completed-ohlcv",windowStart:start,windowEnd:start+3*day,points:[{ts:start,value:100},{ts:start+day+60000,value:999},{ts:start+2*day,value:888}]};
+  const plotted=terminalIndicatorPrimaryClock(study,[{ts:start},{ts:start+day}],"1Dutc");
+  assert.deepEqual(plotted.points,[{ts:start,value:100},{ts:start+day}]);
+});

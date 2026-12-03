@@ -66,6 +66,7 @@ export type Candle = {
   close: number;
   volume: number;
   volumeCcy: number;
+  quoteVolume?: number;
   confirmed?: boolean;
 };
 
@@ -243,6 +244,7 @@ function decodeCandles(data: string[][]): Candle[] {
       close: Number(row[4]),
       volume: Number(row[5]),
       volumeCcy: Number(row[6]),
+      ...(row[7]?.trim() && Number.isFinite(Number(row[7])) && Number(row[7]) >= 0 ? { quoteVolume: Number(row[7]) } : {}),
       confirmed: row[8] === "1",
     }))
     .reverse(); // chronological

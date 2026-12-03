@@ -6,6 +6,7 @@ import {globalTwoSidedStructureChoices,selectGlobalSetupContext} from "./globalS
 import {applyGlobalPriceZones} from "./globalPriceZones.js";
 import {globalEntryStudyObstacles,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {globalEntryReactions,type GlobalEntryReaction} from "./globalEntryReaction.js";
+import {terminalSetupDirection} from "./globalTerminalSetup.js";
 
 type Choice=Pick<NonNullable<GlobalReport["discretionaryPlan"]>,"side"|"family"|"entryBasis"|"evidence"|"entryReaction">;
 const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level_retest",entryBasis:{kind:"entry_reaction",timeframe:r.timeframe,knownAt:r.knownAt,price:r.entry},entryReaction:{version:"entry-reaction-v1",kind:r.kind,timeframe:r.timeframe,anchorTs:r.anchorTs,previousTs:r.previousTs,knownAt:r.knownAt,atrTs:r.atr.ts,atrKnownAt:r.atr.knownAt,atrValue:r.atr.value,expiresAt:r.expiresAt,...(r.level?{level:r.level}:{})}});
@@ -20,8 +21,12 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   delete report.scenario;
   delete report.alternatePlan;
   delete report.alternatePlanReason;
+  if(report.terminalSetup?.rejection)return;
+  const terminalDirection=terminalSetupDirection(report);
+  const single=Boolean(report.terminalSetup);
+  const directional=single&&report.snapshot.timeframe!=="1Wutc";
   const canonical=report.tradePlan;
-  if(canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null)return;
+  if(canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
   const study=report.entryStudy?.status==="available"?report.entryStudy:null,bars=study?.candles??report.candles,timeframe=study?.timeframe??report.snapshot.timeframe,last=bars.at(-1),prior=bars.at(-2);
   const primaryLast=report.candles.at(-1),primaryTimeframe=report.snapshot.timeframe;
   const strictExecutionFrame=!legacySourceSelection&&["1Dutc","1D","1Wutc","1W"].includes(primaryTimeframe);
@@ -41,11 +46,11 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     return [{price:a.price,anchorTs:a.ts,knownAt,timeframe:source.timeframe,kind:a.kind,basis:"confirmed_swing" as const}];
   }));
   const primaryAtr=report.indicators.atr.points.at(-1)?.value??atr;
-  const coreChoice=forcedChoice??selectGlobalSetupContext(report,{bars,timeframe,completedAt,primaryClosed,primaryAtr,cutoff,strictExecutionFrame});
+  const coreChoice=forcedChoice??selectGlobalSetupContext(report,{bars,timeframe,completedAt,primaryClosed,primaryAtr,cutoff,strictExecutionFrame,terminalDirection,requireReaction:directional&&!terminalDirection});
   if(!coreChoice)return;
-  let twoSided=!forcedChoice?globalTwoSidedStructureChoices(report,coreChoice,false):null;
+  let twoSided=!single&&!forcedChoice?globalTwoSidedStructureChoices(report,coreChoice,false):null;
   const mixed=applyGlobalStrategyMix(report,report.marketEvidence);
-  if(coreOnly){mixed.choice=undefined;mixed.candidate=undefined;delete mixed.mix.selectedVariant;}
+  if(coreOnly||mixed.choice&&terminalDirection&&mixed.choice.side!==terminalDirection){mixed.choice=undefined;mixed.candidate=undefined;delete mixed.mix.selectedVariant;}
   // An admitted observed event retains its own source and defended region.
   // Neighboring passive zones must not erase an actual held reclaim.
   if(mixed.choice)twoSided=null;
@@ -167,12 +172,12 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   // admission may reject them, but may never move their entry or stop for R.
   // Legacy source selection requires an explicit research compatibility flag.
   if(!coreOnly&&!forcedChoice&&strictExecutionFrame&&report.discretionaryPlan){
-    const core=report.discretionaryPlan,reactions=globalEntryReactions(report);
+    const core=report.discretionaryPlan,reactions=globalEntryReactions(report).filter(reaction=>!terminalDirection||reaction.side===terminalDirection);
     const latestBreak=reactions.find(c=>c.kind==="completed_break"&&c.knownAt>(core.evidence?.completedAt??0));
     const selectedSide=latestBreak?.side??core.side;
     // Build only the newest source on each side. This also prevents a failed
     // newer source from silently falling back to a more attractive older one.
-    const newest=(["long","short"] as const).flatMap(side=>reactions.find(c=>c.side===side)??[]);
+    const newest=(single?[selectedSide]:(["long","short"] as const)).flatMap(side=>reactions.find(c=>c.side===side)??[]);
     const candidates=newest.flatMap(reaction=>{
       const candidate=structuredClone(report);
       applyGlobalDiscretionaryPlan(candidate,settings,true,reactionChoice(reaction));
@@ -182,7 +187,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     // one clears 1R recreates the distant, unfillable entries this fixes.
     const replaceFallback=Boolean(latestBreak)||!core.evidence&&(core.family==="ema_pullback"||core.family==="level_retest"&&core.entryBasis.kind==="structure_zone");
     const preferred=replaceFallback?candidates.find(c=>c.side===selectedSide):undefined;
-    if(preferred){
+    if(preferred&&(!directional||Boolean(latestBreak)||globalSetupAdmission({...report,discretionaryPlan:preferred}).geometryEligible||!globalSetupAdmission(report).geometryEligible)){
       report.discretionaryPlan=preferred;
       if(report.alternatePlan?.side===preferred.side){
         if(core.side!==preferred.side){report.alternatePlan=core;report.alternatePlanReason="The primary-horizon plan is retained as the opposing alternative after a completed execution-frame break changed the selected execution direction. It retains its own source, entry and fixed stop.";}
@@ -192,7 +197,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     }
     // A requested break direction may have no constructible primary target.
     // Its failure leaves the core selected; alternatives oppose that actual plan.
-    const opposing=candidates.find(c=>c.side!==report.discretionaryPlan!.side);
+    const opposing=single?undefined:candidates.find(c=>c.side!==report.discretionaryPlan!.side);
     if(opposing){report.alternatePlan=opposing;report.alternatePlanReason="Opposing completed execution-frame reaction, priced and assessed independently. It is an alternative if its own limit trades, not a second simultaneous recommendation.";}
   }
 }

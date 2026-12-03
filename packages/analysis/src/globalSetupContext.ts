@@ -27,11 +27,13 @@ export function globalTwoSidedStructureChoices(report:GlobalReport,selected?:Cho
 
 /** Select a current conditional setup from location and retained structure.
  * These numerical conventions implement public methods, not private XO rules. */
-export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalCandle[];timeframe:string;completedAt:number;primaryClosed:number;primaryAtr:number;cutoff:number;strictExecutionFrame?:boolean}):Choice|null{
+export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalCandle[];timeframe:string;completedAt:number;primaryClosed:number;primaryAtr:number;cutoff:number;strictExecutionFrame?:boolean;terminalDirection?:Choice["side"];requireReaction?:boolean}):Choice|null{
   const {bars,timeframe,completedAt,primaryClosed,primaryAtr,cutoff}=input;
   const last=bars.at(-1)!,primary=report.candles.at(-1)!,tf=report.snapshot.timeframe;
   const latest=input.strictExecutionFrame?last.close:[{timeframe,candles:bars},...(report.currentMarket?.frames??[])].flatMap(f=>{const c=f.candles.at(-1);return c?[{price:c.close,at:candleCloseTime(c.ts,f.timeframe)??0}]:[];}).sort((a,b)=>b.at-a.at)[0]!.price;
   const assessment=report.setupSelection?.assessment,regime=report.setupSelection?.regime;
+  const {terminalDirection,requireReaction}=input;
+  const permits=(side:Choice["side"])=>!terminalDirection||side===terminalDirection;
   const macro=["week","month"].includes(parseCandleTimeframe(tf)?.unit??"");
   const fast=report.indicators.ema?.find(e=>e.period===12)?.points.at(-1)?.value;
   const slow=report.indicators.ema?.find(e=>e.period===25)?.points.at(-1)?.value;
@@ -44,14 +46,14 @@ export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalC
   const upperReject=upper!==undefined&&lower!==undefined&&upper>lower&&primary.high>=upper&&primary.close<upper;
   const lowerReject=lower!==undefined&&upper!==undefined&&upper>lower&&lower>0&&primary.low<=lower&&primary.close>lower;
   const first=band(1,upperReject?"upper":"lower"),unplayedValue=first!==undefined&&(upperReject?last.close>first:last.close<first);
-  if(globalSetupStrategyProfile(tf)?.families.some(f=>f==="vwap_reversion")&&balanced&&upperReject!==lowerReject&&unplayedValue){
+  if(globalSetupStrategyProfile(tf)?.families.some(f=>f==="vwap_reversion")&&balanced&&upperReject!==lowerReject&&unplayedValue&&permits(upperReject?"short":"long")){
     return pick(upperReject?"short":"long","vwap_reversion","vwap_band",upperReject?upper!:lower!,tf,primaryClosed);
   }
 
   // A range escape proposes a retest of the broken boundary. Its targets and
   // invalidation must not remain trapped inside the former balance.
-  if(range&&last.close>range.upper[1])return pick("long","breakout_retest","range_edge",range.upper[1],tf,primaryClosed);
-  if(range&&last.close<range.lower[0])return pick("short","breakout_retest","range_edge",range.lower[0],tf,primaryClosed);
+  if(range&&last.close>range.upper[1]&&permits("long"))return pick("long","breakout_retest","range_edge",range.upper[1],tf,primaryClosed);
+  if(range&&last.close<range.lower[0]&&permits("short"))return pick("short","breakout_retest","range_edge",range.lower[0],tf,primaryClosed);
 
   const pivots=report.entryStudy?.status==="available"?report.entryStudy.pivots:report.indicators.pivots;
   // Use the current local sequence, not every repeatedly crossed historical
@@ -62,6 +64,7 @@ export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalC
     const knownAt=anchor.confirmedAt===null?null:candleCloseTime(anchor.confirmedAt,timeframe);
     if(knownAt===null||knownAt>cutoff||Math.abs(last.close-anchor.price)>primaryAtr)return [];
     const side:Choice["side"]=anchor.kind==="high"?"long":"short",sign=side==="long"?1:-1;
+    if(!permits(side))return [];
     if(sign*(last.close-anchor.price)<=0||sign*(latest-anchor.price)<=0)return [];
     // An interior range rotation respects its location. A tiny local break
     // beside the opposite edge does not turn that edge into trend support.
@@ -112,17 +115,30 @@ export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalC
     return [{side,price:anchor.price,knownAt,test:recent[tested],completedAt:candleCloseTime(recent[recovery].ts,recentSource.timeframe)!,extreme:side==="long"?Math.min(...recent.slice(tested,recovery+1).map(c=>c.low)):Math.max(...recent.slice(tested,recovery+1).map(c=>c.high))}];
   }).sort((a,b)=>b.completedAt-a.completedAt||Math.abs(current.close-a.price)-Math.abs(current.close-b.price));
   const reclaim=reclaims[0];
-  if(reclaim&&(!localChoice||reclaim.completedAt>localChoice.evidence.completedAt))return {...pick(reclaim.side,"breakout_retest","reclaimed_level",reclaim.price,tf,reclaim.knownAt),evidence:{kind:"primary_reclaim",timeframe:recentSource.timeframe,level:reclaim.price,testTs:reclaim.test.ts,completedAt:reclaim.completedAt,extreme:reclaim.extreme}};
+  if(reclaim&&permits(reclaim.side)&&(!localChoice||reclaim.completedAt>localChoice.evidence.completedAt))return {...pick(reclaim.side,"breakout_retest","reclaimed_level",reclaim.price,tf,reclaim.knownAt),evidence:{kind:"primary_reclaim",timeframe:recentSource.timeframe,level:reclaim.price,testTs:reclaim.test.ts,completedAt:reclaim.completedAt,extreme:reclaim.extreme}};
 
   if(localChoice)return localChoice;
 
+  if(terminalDirection||requireReaction){
+    const candidates=report.horizonContext?.zones.flatMap(zone=>{
+      const side=zone.role==="support"?"long":"short",price=side==="long"?zone.upper:zone.lower;
+      const sign=side==="long"?1:-1;
+      if(!permits(side)||zone.knownAt>cutoff||sign*(last.close-price)<0||Math.abs(last.close-price)>1.5*primaryAtr)return [];
+      if(requireReaction&&(zone.knownAt>primary.ts||sign*(primary.close-price)<=0||(side==="long"?primary.low>price:primary.high<price)))return [];
+      return [pick(side,"level_retest","structure_zone",price,tf,zone.knownAt)];
+    }).sort((a,b)=>Math.abs(a.entryBasis.price-last.close)-Math.abs(b.entryBasis.price-last.close))??[];
+    if(!requireReaction||!candidates.some(choice=>choice.side!==candidates[0]?.side)){
+      if(candidates[0])return candidates[0];
+    }
+    if(requireReaction)return null;
+  }
   if(range&&rangeMid!==undefined){
-    const side=regime!=="range"&&(assessment==="long"||assessment==="short")?assessment:last.close<=rangeMid?"long":"short";
+    const side=terminalDirection??(regime!=="range"&&(assessment==="long"||assessment==="short")?assessment:last.close<=rangeMid?"long":"short");
     return pick(side,"range_rotation","range_edge",side==="long"?range.lower[1]:range.upper[0],tf,primaryClosed);
   }
   // A mixed primary market has no trend to continue. Plan from its own
   // supported price location instead of letting EMA order manufacture a bias.
-  if(assessment==="sideways"){
+  if(assessment==="sideways"&&!terminalDirection){
     const current=primary.close;
     const support=report.horizonContext?.zones.filter(z=>z.role==="support"&&z.upper<=current).sort((a,b)=>b.upper-a.upper)[0];
     const resistance=report.horizonContext?.zones.filter(z=>z.role==="resistance"&&z.lower>=current).sort((a,b)=>a.lower-b.lower)[0];
@@ -137,12 +153,12 @@ export function selectGlobalSetupContext(report:GlobalReport,input:{bars:GlobalC
     }
   }
   const recent=report.candles.slice(-20),mid=(Math.max(...recent.map(c=>c.high))+Math.min(...recent.map(c=>c.low)))/2;
-  const side=assessment==="long"||assessment==="short"?assessment:fast!==undefined&&slow!==undefined&&fast!==slow?fast>slow?"long":"short":primary.close<=mid?"long":"short";
+  const side=terminalDirection??(assessment==="long"||assessment==="short"?assessment:fast!==undefined&&slow!==undefined&&fast!==slow?fast>slow?"long":"short":primary.close<=mid?"long":"short");
   // Passive orders can be prepared at existing primary structure without a
   // fresh candle trigger. Do this before falling back to lagging EMAs; an
   // active nearby zone must not be ignored merely because the trend is down.
   const structural=globalTwoSidedStructureChoices(report,undefined,false);
-  if(structural)return structural.primary;
+  if(structural&&permits(structural.primary.side))return structural.primary;
   if(fast!==undefined&&slow!==undefined)return pick(side,"ema_pullback","ema_ribbon",side==="long"?Math.max(fast,slow):Math.min(fast,slow),tf,primaryClosed);
   return pick(side,"ema_pullback","completed_close",last.close,timeframe,completedAt);
 }

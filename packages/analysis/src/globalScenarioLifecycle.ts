@@ -154,7 +154,8 @@ function sourceKeyForReport(report: GlobalReport): string | null {
   if (!p) return null;
   const anchor = p.evidence?.testTs ?? (p.entryBasis.kind === "range_edge" ? report.range?.startTs
     : p.entryBasis.kind === "vwap_band" ? report.indicators.vwap?.anchorTs : p.stopBasis.anchorTs);
-  return `${p.entryBasis.kind}:${p.entryBasis.timeframe}:${anchor ?? p.stopBasis.anchorTs}`;
+  const variant=report.terminalSetup&&report.snapshot.timeframe!=="1Wutc"?":terminal-single-v1":"";
+  return `${p.entryBasis.kind}:${p.entryBasis.timeframe}:${anchor ?? p.stopBasis.anchorTs}${variant}`;
 }
 
 export function globalScenarioDefinitionForReport(report: GlobalReport, createdAt = Date.parse(report.snapshot.observedAt)): GlobalScenarioDefinition | null {
