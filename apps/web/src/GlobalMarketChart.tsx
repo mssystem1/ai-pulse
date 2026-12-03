@@ -62,6 +62,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   useEffect(()=>setMicroMode(false),[report.snapshot.instId,report.snapshot.timeframe]);
   const [chartView,setChartView]=useState<"setup"|"structure"|"history"|"fibonacci">("setup");
   const pro = report.tier === "pro", [layers, setLayers] = useState<GlobalChartLayers>(()=>globalDefaultChartLayers(report));
+  const vwap=report.indicators.vwap,latestVwap=vwap?.points.at(-1);
   const layerState=useRef(layers);layerState.current=layers;
   const indicatorState=useRef(terminalIndicators);indicatorState.current=terminalIndicators;
   const paneGroups=[...new Set(terminalIndicators.filter(item=>item.pane!=="price").map(item=>item.group??item.id))];
@@ -110,13 +111,14 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       const visible=chart.timeScale().getVisibleRange(),extrema=globalVisibleTimeCandleExtrema(formingState.current?[...report.candles,formingState.current]:report.candles,visible);
       if(extrema){if(!info)info={priceRange:{...extrema}};else if(info.priceRange){info.priceRange.minValue=Math.min(info.priceRange.minValue,extrema.minValue);info.priceRange.maxValue=Math.max(info.priceRange.maxValue,extrema.maxValue);}}
       const first=visible&&typeof visible.from==="number"?report.candles.find(c=>c.ts>=Number(visible.from)*1000):report.candles[Math.max(0,report.candles.length-globalSetupWindow(report))];
-      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current):[];
+      const visibleThrough=visible&&typeof visible.to==="number"?visible.to*1000:Infinity;
+      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current,visibleThrough):[];
       const latestX=chart.timeScale().timeToCoordinate(lastTime),plotWidth=chart.timeScale().width(),latestStamp=stamp(formingState.current?.ts??report.candles.at(-1)!.ts),latestVisible=visible&&typeof visible.from==="number"&&typeof visible.to==="number"&&visible.from<=latestStamp&&visible.to>=latestStamp;
       // A manual price scale is retained by the library. During autoscale the
       // quote joins the visible latest candles, never replacing their wicks.
       const quoted=latestVisible&&quoteState.current?[quoteState.current.price]:[];
-      const mapValues=latestX!==null&&latestX>=8&&latestX+70<plotWidth-145?[...values,...structureValues]:[];
-      if(info?.priceRange){info.priceRange.minValue=Math.min(info.priceRange.minValue,...mapValues,...quoted);info.priceRange.maxValue=Math.max(info.priceRange.maxValue,...mapValues,...quoted);}
+      const mapValues=latestX!==null&&latestX>=8&&latestX+70<plotWidth-145?values:[];
+      if(info?.priceRange){info.priceRange.minValue=Math.min(info.priceRange.minValue,...mapValues,...structureValues,...quoted);info.priceRange.maxValue=Math.max(info.priceRange.maxValue,...mapValues,...structureValues,...quoted);}
       return info;
     } });
     const data = report.candles, last = data.at(-1)!, interval = data.length > 1 ? last.ts - data.at(-2)!.ts : 3600000;
@@ -159,7 +161,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     if(pro&&report.indicators.regression)for(const points of[report.indicators.regression.upper,report.indicators.regression.mid,report.indicators.regression.lower])study(points,"#31b8da",value=>Boolean(value.regression));
     for(const saved of globalSetupStudySeries(report,{ema:true,vwap:true,vwapBands:true})){
       const key=saved.name.startsWith("EMA")?"ema":saved.dash?"vwapBands":"vwap";
-      const series=chart.addSeries(LineSeries,{color:paint(saved.color),lineWidth:saved.dash?1:2,lineStyle:saved.dash?2:0,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider:()=>null,visible:Boolean(layerState.current[key]&&(key!=="vwapBands"||layerState.current.vwap))});
+      const series=chart.addSeries(LineSeries,{color:paint(saved.color),lineWidth:saved.dash?1:2,lineStyle:saved.dash?2:0,priceLineVisible:false,lastValueVisible:key==="vwap",title:key==="vwap"?"AVWAP":"",autoscaleInfoProvider:()=>null,visible:Boolean(layerState.current[key]&&(key!=="vwapBands"||layerState.current.vwap))});
       series.setData(completedStudyData(saved.points,data,report.snapshot.timeframe));
       visibility.push(value=>series.applyOptions({visible:Boolean(value[key]&&(key!=="vwapBands"||value.vwap))}));
     }
@@ -220,7 +222,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       const from=logicalAt(first.ts),to=logicalAt(lastTs);
       if(scale.width()<=0||from===null||to===null)return false;
       defaultWindow=automatic;
-      scale.setVisibleLogicalRange(globalLogicalSetupWindow(from,to,scale.width(),full));
+      scale.setVisibleLogicalRange(globalLogicalSetupWindow(from,to,scale.width(),full,!report.terminalSetup?.rejection));
       return true;
     };
     const resetView=()=>showWindow(globalSetupWindow(report),false,true);
@@ -297,7 +299,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
         const plotWidth=chart.timeScale().width(),right=plotWidth-145;
         // A projection cannot be placed beyond the viewport when the user pans
         // into older history. Keep the native candles usable at every zoom.
-        const canShowMap=historyEnd!==null&&historyEnd>=8&&historyEnd+70<right;
+        const canShowMap=!report.terminalSetup?.rejection&&historyEnd!==null&&historyEnd>=8&&historyEnd+70<right;
         const quoteY=quoteState.current?candles.priceToCoordinate(quoteState.current.price):null;
         setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
       }
@@ -337,6 +339,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     <div className="global-chart-quote-strip" data-chart-quote-kind={quote?.kind??"unavailable"} data-chart-quote-price={quote?.price} data-chart-quote-ts={quote?.ts}>
       <div><strong>{quote?(quote.kind==="current"?(report.lang==="zh"?"当前报价":"Current quote"):(report.lang==="zh"?"快照报价":"Snapshot quote")):(report.lang==="zh"?"当前报价不可用":"Current quote unavailable")}{quote?`: ${globalPrice(report,quote.price)} ${report.snapshot.priceCurrency}`:""}</strong>{quote&&<span>{new Date(quote.ts).toISOString().slice(0,19).replace("T"," ")} UTC{quote.source?` · ${quote.source}`:""}</span>}</div>
       <div data-chart-primary-close={report.candles.at(-1)!.close}><span>{report.lang==="zh"?"最后完整":"Last completed"} {globalFrameReference(report.snapshot.timeframe)} {report.lang==="zh"?"收盘":"close"}</span><strong>{globalPrice(report,report.candles.at(-1)!.close)} {report.snapshot.priceCurrency}</strong></div>
+      {pro&&report.terminalSetup&&<div data-chart-vwap={latestVwap&&layers.vwap?latestVwap.value:undefined}><span>{globalFrameReference(report.snapshot.timeframe)} AVWAP</span><strong>{latestVwap?(layers.vwap?`${globalPrice(report,latestVwap.value)} ${report.snapshot.priceCurrency}`:"Hidden"):"Unavailable"}</strong><span>{latestVwap?(layers.vwap?globalVwapContextLine(report):"Enable Anchored VWAP in Indicator settings."):"The anchor or continuous completed candle history is unavailable."}</span></div>}
     </div>
     {pro&&layers.volumeProfile&&report.orderFlow&&<p className="global-chart-profile-coverage">{globalOrderFlowCoverageLabel(report)} · {report.lang==="zh"?"仅该成交窗口，不是主要周期的完整分布。":"These levels describe this execution window, not the full primary timeframe."}</p>}
     <div className={`global-mobile-overview ${inspect?"is-inspecting":""}`} dangerouslySetInnerHTML={{__html:overview}} />

@@ -119,6 +119,15 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
       throw error;
     }
     if(input.lang)snapshot={...snapshot,report:{...snapshot.report,lang:input.lang}};
+    const {report}=snapshot,plan=report.discretionaryPlan;
+    // A tab loaded before the entry-only target contract can still read all
+    // candles, studies and context while the web and API releases overlap.
+    if(report.terminalSetup&&plan?.entryReaction&&plan.targets.length===1&&plan.targets[0].timeframe!==report.snapshot.timeframe){
+      res.vary("Accept");
+      if(!/;\s*pulse-entry-objective=1\s*(?:[,;]|$)/i.test(req.get("Accept")??"")) {
+        snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the setup and its entry-timeframe target."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
+      }
+    }
     const version = snapshot.report.scenario?.revisionId ?? null;
     if (version) await runtime!.store.storage.write(runtime!.store.key("setup", `${res.locals.terminalOwner}:${version}`), snapshot, 3600);
     const evidence: TerminalInspectionEvidence = { instId: snapshot.instId, timeframe: snapshot.timeframe, observedAt: snapshot.observedAt, tools: snapshot.tools, ...(version ? { setupVersionId: version } : {}) };

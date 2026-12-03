@@ -10,7 +10,7 @@ import {globalEntryTimeframe} from "@pulse/domain";
 import {globalPriceStructures,globalPriceRange} from "./globalStructures.js";
 import {globalSetupEmas,globalSetupVwap,globalHorizonVwap} from "./globalSetupStudies.js";
 import {applyGlobalHorizonContext} from "./globalHorizonContext.js";
-import {applyGlobalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
+import {applyGlobalDiscretionaryPlan,applyTerminalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
 import {finishTerminalSetup,terminalSetupContext} from "./globalTerminalSetup.js";
 
 export const GLOBAL_HISTORY_LIMIT = 520;
@@ -325,12 +325,13 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   else report.tradePlan = selectGlobalTradePlan(report);
   if(input.marketEvidence)report.marketEvidence=structuredClone(input.marketEvidence);
   if(input.terminal)report.terminalSetup=terminalSetupContext(report);
-  applyGlobalDiscretionaryPlan(report,input.executionSettings);
+  if(input.terminal)applyTerminalDiscretionaryPlan(report,input.executionSettings);
+  else applyGlobalDiscretionaryPlan(report,input.executionSettings);
   finishTerminalSetup(report);
   applyGlobalScenario(report);
   if(globalDefaultChartLayers(report).ema){
     report.view.smaPeriods=[];
-    report.view.defaultLayers=["ema","volume",...(report.indicators.vwap?(input.terminal?["vwap"]:["vwap","vwapBands"]):[]),...(report.horizonContext||report.range?["range"]:[]),...(report.orderFlow?["volumeProfile"]:[]),...(report.orderFlow?.footprints.length?["footprint"]:[]),"rsi","context"];
+    report.view.defaultLayers=["ema","volume",...(report.indicators.vwap?["vwap","vwapBands"]:[]),...(report.horizonContext||report.range?["range"]:[]),...(report.orderFlow?["volumeProfile"]:[]),...(report.orderFlow?.footprints.length?["footprint"]:[]),"rsi","context"];
   }
   const plan=report.tradePlan!;
   report.view.levelIds = [...new Set([...report.view.levelIds,plan.triggerLevelId,plan.invalidationLevelId,...plan.targetIds].filter((id):id is string=>id!==null))];

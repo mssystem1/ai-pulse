@@ -71,5 +71,6 @@ test("setup reset reserves plan space from actual union indices and retains a sh
   const shifted = globalLogicalSetupWindow(first + 20_000, last + 20_000, width);
   assert.deepEqual(shifted, { from: reset.from + 20_000, to: reset.to + 20_000 });
   assert.deepEqual(globalLogicalSetupWindow(first, last, width, true), { from: first - 5, to: reset.to });
+  assert.deepEqual(globalLogicalSetupWindow(first, last, width, false, false), { from: first, to: last + 3 });
   assert(reset.to > last, "the plan gets right-side space without hiding the selected candle interval");
 });

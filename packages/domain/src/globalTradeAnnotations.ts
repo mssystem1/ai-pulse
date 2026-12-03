@@ -29,6 +29,7 @@ function ledgerGap(top:number,bottom:number,height:number,occupied:Array<{top:nu
 /** One position drawing and one conditional route through saved entry/target
  * prices. Future horizontal spacing is illustrative, never a target date. */
 export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions){
+  if(report.terminalSetup?.rejection)return "";
   const cards=globalTradeCards(report),card=selectedCard(report,options);
   const zh=report.lang==="zh",blocked=Boolean(report.discretionaryPlan)&&!globalSetupAdmission(report).geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
   const txt=(x:number,y:number,s:unknown,color="#c9d8e9",size=10,anchor="start")=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="${size}">${escape(s)}</text>`;

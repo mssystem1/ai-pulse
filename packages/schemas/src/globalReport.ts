@@ -334,7 +334,7 @@ export const GlobalReportSchema = z.object({
         const matching=first&&target.price===first.price&&target.anchorTs===first.anchorTs&&target.knownAt===first.knownAt&&target.basis===first.basis;
         const primary=canonicalStructuralTargets(p,levels as StructuralObstacle[]);
         const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
-        const local=entryObjective&&primaryContact!==undefined&&sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision?entryObjective:undefined;
+        const local=entryObjective&&(primaryContact===undefined?Boolean(report.terminalSetup):sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision)?entryObjective:undefined;
         const expected=local?[local,...primary.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
         const sequenceMatches=version3&&p.targets.length===expected.length&&p.targets.every((t,i)=>t.price===expected[i]?.price&&t.anchorTs===expected[i]?.anchorTs&&t.knownAt===expected[i]?.knownAt&&t.basis===expected[i]?.basis&&t.timeframe===expected[i]?.timeframe);
         const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price:matching;

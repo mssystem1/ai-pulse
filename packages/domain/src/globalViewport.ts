@@ -7,7 +7,7 @@ export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boole
 export function globalDefaultChartLayers(report:GlobalReport){
   if(report.tier==="pro"&&report.decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&report.indicators.ema?.some(e=>e.points.length))return {
     studyScale:"context" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
-    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:!report.terminalSetup,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
+    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:true,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
   };
   return globalStructureChartLayers(report);
 }
@@ -34,13 +34,13 @@ export function globalStructuralWindow(report:GlobalReport,fitFib=false){
   return Math.min(count,fitFib?count:260,Math.max(minimum,needed));
 }
 /** Shared with the native chart: an enabled rail participates in autoscale. */
-export function globalStructuralScaleValues(report:GlobalReport,start:number,layers:GlobalStructuralLayers){
+export function globalStructuralScaleValues(report:GlobalReport,start:number,layers:GlobalStructuralLayers,end=Infinity){
   const last=report.candles.at(-1);if(!last)return [];
   const values:number[]=[];
-  const prices=report.candles.filter(c=>c.ts>=start).flatMap(c=>[c.low,c.high]),planned=report.discretionaryPlan;
+  const prices=report.candles.filter(c=>c.ts>=start&&c.ts<=end).flatMap(c=>[c.low,c.high]),planned=report.discretionaryPlan;
   if(planned)prices.push(planned.entry,planned.stop,...planned.targets.map(t=>t.price));
   const lo=Math.min(...prices),hi=Math.max(...prices),pad=(hi-lo)*.15;
-  for(const study of globalSetupStudySeries(report,layers))values.push(...study.points.filter(p=>p.ts>=start&&p.value>0&&(layers.studyScale!=="setup"||p.value>=lo-pad&&p.value<=hi+pad)).map(p=>p.value));
+  for(const study of globalSetupStudySeries(report,layers))values.push(...study.points.filter(p=>p.ts>=start&&p.ts<=end&&p.value>0&&(layers.studyScale!=="setup"||p.value>=lo-pad&&p.value<=hi+pad)).map(p=>p.value));
   if(layers.range&&report.range)values.push(...report.range.lower,...report.range.upper);
   if(layers.range&&report.horizonContext)values.push(...report.horizonContext.zones.flatMap(z=>[z.lower,z.upper]),...report.horizonContext.ranges.flatMap(r=>[r.lower,r.upper]));
   if(layers.volumeProfile&&report.orderFlow)values.push(report.orderFlow.profile.rows[0].low,report.orderFlow.profile.rows.at(-1)!.high);

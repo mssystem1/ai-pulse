@@ -6,10 +6,28 @@ import {globalTwoSidedStructureChoices,selectGlobalSetupContext} from "./globalS
 import {applyGlobalPriceZones} from "./globalPriceZones.js";
 import {globalEntryStudyObstacles,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {globalEntryReactions,type GlobalEntryReaction} from "./globalEntryReaction.js";
-import {terminalSetupDirection} from "./globalTerminalSetup.js";
+import {terminalSetupBlocker,terminalSetupDirection} from "./globalTerminalSetup.js";
 
 type Choice=Pick<NonNullable<GlobalReport["discretionaryPlan"]>,"side"|"family"|"entryBasis"|"evidence"|"entryReaction">;
 const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level_retest",entryBasis:{kind:"entry_reaction",timeframe:r.timeframe,knownAt:r.knownAt,price:r.entry},entryReaction:{version:"entry-reaction-v1",kind:r.kind,timeframe:r.timeframe,anchorTs:r.anchorTs,previousTs:r.previousTs,knownAt:r.knownAt,atrTs:r.atr.ts,atrKnownAt:r.atr.knownAt,atrValue:r.atr.value,expiresAt:r.expiresAt,...(r.level?{level:r.level}:{})}});
+
+export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
+  applyGlobalDiscretionaryPlan(report,settings);
+  if(!report.terminalSetup||report.terminalSetup.rejection||report.snapshot.timeframe==="1Wutc"||!terminalSetupBlocker(report))return;
+  const side=terminalSetupDirection(report)??report.discretionaryPlan?.side;
+  if(!side)return;
+  const evaluated=new Set<GlobalEntryReaction["kind"]>();
+  for(const reaction of globalEntryReactions(report)){
+    if(reaction.side!==side||evaluated.has(reaction.kind))continue;
+    evaluated.add(reaction.kind);
+    const candidate=structuredClone(report);
+    applyGlobalDiscretionaryPlan(candidate,settings,true,reactionChoice(reaction));
+    if(candidate.discretionaryPlan?.executionPolicy?.id!=="entry-reaction-passive-v1"||terminalSetupBlocker(candidate))continue;
+    report.discretionaryPlan=candidate.discretionaryPlan;
+    report.strategyMix=candidate.strategyMix;
+    return;
+  }
+}
 
 /** A complete conditional scenario when an observed signal is not established.
  * It does not change the canonical signal, history or execution permission. */
@@ -26,7 +44,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   const single=Boolean(report.terminalSetup);
   const directional=single&&report.snapshot.timeframe!=="1Wutc";
   const canonical=report.tradePlan;
-  if(canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
+  if(!forcedChoice&&canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
   const study=report.entryStudy?.status==="available"?report.entryStudy:null,bars=study?.candles??report.candles,timeframe=study?.timeframe??report.snapshot.timeframe,last=bars.at(-1),prior=bars.at(-2);
   const primaryLast=report.candles.at(-1),primaryTimeframe=report.snapshot.timeframe;
   const strictExecutionFrame=!legacySourceSelection&&["1Dutc","1D","1Wutc","1W"].includes(primaryTimeframe);
@@ -139,18 +157,18 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     const source=entryBasis.kind==="structure_zone"?report.horizonContext!.zones.find(z=>z.role===(side==="long"?"support":"resistance")&&(side==="long"?z.upper:z.lower)===entry):undefined;
     const edge=source?(side==="long"?source.lower:source.upper):entry;
     const structural=globalPrimaryStructuralObstacles(side,edge,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe);
-    if(!structural.length)return;
+    if(!structural.length&&!(single&&entryReaction))return;
     const distinct=globalCanonicalStructuralTargets(side,entryBasis.price,structural,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe);
     targets.splice(0,targets.length,...distinct.map(t=>({...t,timeframe:primaryTimeframe})));
   }
-  if(!targets.length)return;
   if(entryReaction&&study){
-    const primaryContact=globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones);
-    const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&sign*(primaryContact-a.price)>tick).sort((a,b)=>sign*(a.price-b.price))[0];
+    const primaryContact=targets[0]?globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones):undefined;
+    const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&(primaryContact===undefined?single:sign*(primaryContact-a.price)>tick)).sort((a,b)=>sign*(a.price-b.price))[0];
     if(first){
       targets.splice(0,targets.length,first,...targets.slice(0,2));
     }
   }
+  if(!targets.length)return;
   const barriers=globalRouteObstacles(report,side,Boolean(entryReaction)).filter(a=>sign*(a.price-entry)>tick&&sign*(targets[0].price-a.price)>tick).sort((a,b)=>sign*(a.price-b.price)).slice(0,5);
   report.discretionaryPlan={family,entryBasis,...(entryReaction?{entryReaction}:{}),...(evidence?{evidence}:{}),objectiveTimeframe:primaryTimeframe,barriers,version:"discretionary-plan-v5",requiresNewTestAfter:cutoff,side,entry,stop,reference,stopBasis:{price:stopBasis.price,timeframe:stopBasis.timeframe,anchorTs:stopBasis.anchorTs,knownAt:stopBasis.knownAt},targets};
   applyGlobalPriceZones(report,settings);

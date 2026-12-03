@@ -43,30 +43,38 @@ export function terminalSetupDirection(report:GlobalReport):Side|undefined{
   return bias==="long"||bias==="short"?bias:undefined;
 }
 
-/** Keep historical and weekly plans intact. Lower-frame fresh assessments
- * publish prices only after the source, location and geometry qualify. */
-export function finishTerminalSetup(report:GlobalReport){
+export function terminalSetupBlocker(report:GlobalReport):string|undefined{
   const setup=report.terminalSetup;
   if(!setup)return;
+  if(setup.rejection)return setup.rejection;
   const lowerFrame=Boolean(contextFrames[report.snapshot.timeframe]);
   const plan=report.discretionaryPlan,canonical=report.tradePlan,side=terminalSetupDirection(report);
   const confirmed=canonical?.state==="confirmed"&&(!side||canonical.side===side);
-  const admission=globalSetupAdmission(report);
-  if(!setup.rejection){
-    const atr=report.indicators.atr.points.at(-1)?.value,reference=plan?.reference.price;
+  if(!plan&&!confirmed)return "No supported entry and protection were found in the selected direction.";
+  if(lowerFrame&&plan){
+    const atr=report.indicators.atr.points.at(-1)?.value,cutoff=Date.parse(report.snapshot.observedAt);
+    const quote=report.currentMarket?.quote;
     const recent=report.currentMarket?.frames.flatMap(f=>{
       const candle=f.candles.at(-1),at=candle&&candleCloseTime(candle.ts,f.timeframe);
       return candle&&at?[{price:candle.close,at}]:[];
     }).sort((a,b)=>b.at-a.at)[0];
-    const price=recent&&(!plan||recent.at>=plan.reference.completedAt)?recent.price:reference;
-    if(!plan&&!confirmed)setup.rejection="No supported entry and protection were found in the selected direction.";
-    else if(lowerFrame&&plan&&price!==undefined&&atr!==undefined&&Math.abs(plan.entry-price)>1.5*atr)setup.rejection="The available entry is more than 1.5 primary ATR from the latest completed price.";
-    else if(lowerFrame&&plan&&plan.targets.every(t=>t.basis==="measured_projection"))setup.rejection="No sourced target was available beyond the entry.";
-    else if(!admission.geometryEligible)setup.rejection=admission.reasons[0]??"The entry and protection did not qualify.";
+    const completed=recent&&recent.at>=plan.reference.completedAt?recent.price:plan.reference.price;
+    const price=quote&&quote.ts<=cutoff&&quote.ts>=cutoff-60_000?quote.price:completed;
+    if(atr!==undefined&&Math.abs(plan.entry-price)>1.5*atr)return "The available entry is more than 1.5 primary ATR from the latest price.";
+    if(plan.targets.every(t=>t.basis==="measured_projection"))return "No sourced target was available beyond the entry.";
   }
-  if(setup.rejection){
-    delete report.discretionaryPlan;
-    delete report.strategyMix;
-    if(canonical&&canonical.side!=="none")report.tradePlan={side:"none",pathId:null,state:"none",condition:"close_retest",triggerLevelId:null,invalidationLevelId:null,targetIds:[],referenceEntry:null,referenceStop:null,grossRewardRisk:null,stopBufferAtr:canonical.stopBufferAtr,confirmationTs:null,retestTs:null,blockers:["levels"],method:canonical.method,entryTimeframe:canonical.entryTimeframe};
-  }
+  const admission=globalSetupAdmission(report);
+  return admission.geometryEligible?undefined:admission.reasons[0]??"The entry and protection did not qualify.";
+}
+
+export function finishTerminalSetup(report:GlobalReport){
+  const setup=report.terminalSetup,rejection=terminalSetupBlocker(report);
+  if(!setup)return;
+  if(report.snapshot.timeframe==="1Wutc"&&report.discretionaryPlan)setup.bias=report.discretionaryPlan.side;
+  if(!rejection)return;
+  const canonical=report.tradePlan;
+  setup.rejection=rejection;
+  delete report.discretionaryPlan;
+  delete report.strategyMix;
+  if(canonical&&canonical.side!=="none")report.tradePlan={side:"none",pathId:null,state:"none",condition:"close_retest",triggerLevelId:null,invalidationLevelId:null,targetIds:[],referenceEntry:null,referenceStop:null,grossRewardRisk:null,stopBufferAtr:canonical.stopBufferAtr,confirmationTs:null,retestTs:null,blockers:["levels"],method:canonical.method,entryTimeframe:canonical.entryTimeframe};
 }
