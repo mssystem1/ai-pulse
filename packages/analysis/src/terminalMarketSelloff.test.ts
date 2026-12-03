@@ -110,6 +110,11 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
       assert.equal(plan.executionPolicy?.eventTimeframe,timeframe);
       assert.equal(plan.stopBasis.timeframe,timeframe);
       assert.ok(plan.targets.every(target=>target.timeframe===timeframe&&target.knownAt<=primaryClose));
+      const review=structuredClone(report);
+      const target=plan.priceZones!.targets[0],passed=plan.side==="long"?target.upper+1:target.lower-1;
+      review.currentMarket!.quote!.price=passed;
+      assert.ok(globalSetupAdmission(review).blockers.includes("objective_already_reached"));
+      assert.deepEqual(review.discretionaryPlan,plan);
     }else assert.ok(report.terminalSetup?.rejection||report.tradePlan?.state==="confirmed");
     const tampered=structuredClone(report);
     tampered.terminalSetup!.primaryCloseAt=primaryClose-1;
