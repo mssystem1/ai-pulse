@@ -1,17 +1,26 @@
 import type {GlobalReport} from "@pulse/schemas";
+import type {GlobalChartLayers} from "./globalChart.js";
 import {globalChannelBounds} from "./globalChannels.js";
 import {globalFrameReference} from "./globalContext.js";
 import {globalSetupStudySeries} from "./globalSetupStudies.js";
 
 export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean};
-export function globalDefaultChartLayers(report:GlobalReport){
+export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
+  if(report.terminalSetup)return {
+    studyScale:"setup" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
+    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:false,range:false,volumeProfile:false,footprint:false,volume:true,rsi:true,
+  };
   if(report.tier==="pro"&&report.decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&report.indicators.ema?.some(e=>e.points.length))return {
     studyScale:"context" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
     ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:true,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
   };
   return globalStructureChartLayers(report);
 }
-export function globalStructureChartLayers(report:GlobalReport){
+export function globalStructureChartLayers(report:GlobalReport):GlobalChartLayers{
+  if(report.terminalSetup){
+    const broad=globalChannelAvailability(report,"broad").available;
+    return {...globalDefaultChartLayers(report),channel:broad,localChannel:!broad&&globalChannelAvailability(report,"local").available,range:true};
+  }
   const pro=report.tier==="pro";
   return {studyScale:"context" as const,channel:true,localChannel:true,allSmas:pro,sma:true,regression:pro,fibonacci:pro&&globalMeasuredFib(report)!==null,waves:true,ema:false,vwap:false,vwapBands:false,range:false};
 }
@@ -28,7 +37,7 @@ export function globalMeasuredFib(report:GlobalReport){
  * last two labels. Full history / Fib anchors remain explicit larger views. */
 export function globalStructuralWindow(report:GlobalReport,fitFib=false){
   const count=report.candles.length,minimum=report.strategy?Math.min(260,report.strategy.lookbackBars):/[WM]/.test(report.snapshot.timeframe)?120:/D/.test(report.snapshot.timeframe)?90:96;
-  const times=[...(report.indicators.channels??[]).map(c=>c.startTs),...report.waveCount.anchors.map(a=>a.ts),...(report.range?[report.range.startTs]:[])];
+  const times=[...(report.indicators.channels??[]).map(c=>c.startTs),...(report.terminalSetup?[]:report.waveCount.anchors.map(a=>a.ts)),...(report.range?[report.range.startTs]:[])];
   if(fitFib){const fib=globalMeasuredFib(report);if(fib)times.push(fib.a.ts,fib.b.ts);}
   const earliest=Math.min(...times),index=report.candles.findIndex(c=>c.ts>=earliest),needed=index<0?minimum:count-index+6;
   return Math.min(count,fitFib?count:260,Math.max(minimum,needed));
@@ -46,10 +55,10 @@ export function globalStructuralScaleValues(report:GlobalReport,start:number,lay
   if(layers.volumeProfile&&report.orderFlow)values.push(report.orderFlow.profile.rows[0].low,report.orderFlow.profile.rows.at(-1)!.high);
   for(const channel of report.indicators.channels??[]){
     if(channel.scope==="broad"?layers.channel===false:report.tier!=="pro"||layers.localChannel===false)continue;
-    const first=report.candles.find(c=>c.ts>=Math.max(start,channel.startTs));
-    for(const ts of [first?.ts,last.ts]){if(ts===undefined)continue;const b=globalChannelBounds(report,channel,ts);if(b)values.push(b.lower,b.upper);}
+    const segment=report.candles.filter(c=>c.ts>=Math.max(start,channel.startTs)&&c.ts<=Math.min(end,channel.endTs));
+    for(const ts of [segment[0]?.ts,segment.at(-1)?.ts]){if(ts===undefined)continue;const b=globalChannelBounds(report,channel,ts);if(b&&b.lower>0)values.push(b.lower,b.upper);}
   }
-  if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start).map(p=>p.value));
+  if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start&&p.ts<=end&&p.value>0).map(p=>p.value));
   if(layers.fibonacci){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
   return values;
 }
@@ -61,6 +70,7 @@ export function globalFibonacciDescription(report:GlobalReport):string[]{
   return [`Fibonacci · ${globalFrameReference(report.snapshot.timeframe)} · Fib A ${format(fib.a)} → Fib B ${format(fib.b)}.`,zh?"0 = Fib B，1 = Fib A；与波浪字母标签不同。":"0 = Fib B, 1 = Fib A; these are separate from Elliott letter labels.",...(offscreen?[zh?"宏观摆动锚点在默认视图之外；使用斐波那契锚点视图查看。":"Macro swing anchors extend beyond the default view; use Fit Fibonacci anchors to inspect them."]:[])];
 }
 export function globalChannelAvailability(report:GlobalReport,scope:"broad"|"local"){
-  const available=(report.indicators.channels??[]).some(c=>c.scope===scope);
-  return {available,reason:available?"":report.lang==="zh"?"此快照没有满足平行度、跨度、双侧触及和收盘容纳规则的平行通道。":"No parallel channel meets this snapshot's span, two-sided touch and close-containment rules. Regression is a separate study."};
+  const available=(report.indicators.channels??[]).some(c=>c.scope===scope)||scope==="broad"&&Boolean(report.indicators.channel);
+  const reason=report.lang==="zh"?"此范围内没有满足双侧触及、收盘容纳和跨度规则的通道。":`No ${scope==="local"?"recent swing":"wider trend"} channel meets the span, two-sided touch and close-containment rules.`;
+  return {available,reason:available?"":reason};
 }

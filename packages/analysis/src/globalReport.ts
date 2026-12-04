@@ -350,9 +350,10 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   finishTerminalSetup(report);
   if(primaryCloseAt!==null)Object.assign(report,live,{entryStudy});
   applyGlobalScenario(report);
-  if(globalDefaultChartLayers(report).ema){
+  const defaultLayers=globalDefaultChartLayers(report);
+  if(defaultLayers.ema){
     report.view.smaPeriods=[];
-    report.view.defaultLayers=["ema","volume",...(report.indicators.vwap?["vwap","vwapBands"]:[]),...(report.horizonContext||report.range?["range"]:[]),...(report.orderFlow?["volumeProfile"]:[]),...(report.orderFlow?.footprints.length?["footprint"]:[]),"rsi","context"];
+    report.view.defaultLayers=["ema","volume",...(defaultLayers.vwap?["vwap"]:[]),...(defaultLayers.vwapBands&&report.indicators.vwap?["vwapBands"]:[]),...(defaultLayers.range&& (report.horizonContext||report.range)?["range"]:[]),...(defaultLayers.volumeProfile?["volumeProfile"]:[]),...(defaultLayers.footprint?["footprint"]:[]),"rsi","context"];
   }
   const plan=report.tradePlan!;
   report.view.levelIds = [...new Set([...report.view.levelIds,plan.triggerLevelId,plan.invalidationLevelId,...plan.targetIds].filter((id):id is string=>id!==null))];

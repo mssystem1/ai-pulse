@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {candleCloseTime,type GlobalAnchor} from "@pulse/schemas";
-import {globalChannelBounds,globalChartAnnotations,globalReportChartSvg} from "@pulse/domain";
+import {globalChannelBounds,globalChartAnnotations,globalReportChartSvg,globalStructuralScaleValues,globalStructureChartLayers} from "@pulse/domain";
 import {globalPriceStructures} from "./globalStructures.js";
 import {globalConfirmedPivots} from "./globalReport.js";
 import {entryPlanFixture} from "./globalEntryPlan.fixtures.js";
@@ -19,6 +19,15 @@ for(const slope of [.2,-.2])test(`parallel ${slope>0?"rising":"falling"} channel
   }
   const svg=globalChartAnnotations(report,{x:ts=>(ts-bars[0].ts)/14400000*4,y:p=>350-p,left:0,right:1000,historyEnd:720,top:0,bottom:500});
   assert.ok(svg.includes('data-channel="broad"'));assert.ok(svg.includes('data-channel-projection="broad"'));assert.ok(!/NaN|Infinity/.test(svg));
+  report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Available chart evidence."};
+  const layers=globalStructureChartLayers(report),chart=globalReportChartSvg(report,{layers})!;
+  assert.match(chart,/data-channel="broad"/);
+  assert.doesNotMatch(chart,/data-channel="local"|data-channel-projection|data-wave-label/);
+  const channel=result.channels.find(item=>item.scope==="broad")!;
+  const end=bars.at(-15)!.ts,start=channel.startTs;
+  const visible=globalStructuralScaleValues(report,start,{channel:true,localChannel:false},end);
+  const first=globalChannelBounds(report,channel,start)!,last=globalChannelBounds(report,channel,end)!;
+  assert.deepEqual(visible,[first.lower,first.upper,last.lower,last.upper]);
 });
 test("a range needs repeated horizontal tests; one mixed pivot pair or an unknown future anchor is insufficient",()=>{
   const bars=candles(0),pivots=globalConfirmedPivots(bars),range=globalPriceStructures(bars,pivots,2,"4H").range;

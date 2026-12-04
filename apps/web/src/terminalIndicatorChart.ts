@@ -1,17 +1,36 @@
 import { candleCloseTime } from "@pulse/domain";
-import type { IndicatorManifest, IndicatorResult, TerminalFlowTool } from "@pulse/domain";
+import type { IndicatorGraphDefinition, IndicatorGraphPlot, IndicatorManifest, IndicatorResult, TerminalFlowTool } from "@pulse/domain";
 
 /** Executed-volume indicators use their own pane and units, never the asset-price scale. */
 export type TerminalChartIndicator = {
   id: string; title: string; units: string; status: string; source: string; instId?:string; timeframe?:string; sourceKind?:"completed-ohlcv"|"executed-flow";
   calculation?:"nand"|"hybrid"|"host"; publisher?:string; pane?:"price"|"indicator"; group?:string; color?:string; parentId?:string;sourceNote?:string;
-  reason?: string;
+  reason?: string; atrOffset?: boolean;
   windowStart: number; windowEnd: number; bucketMs?: number; plot?: "line"|"histogram";
   condition?: { kind:string; threshold:number; label:string };
   priceContext?: {source:string;bucketMs?:number;points:Array<{ts:number;value:number}>};
   points: Array<{ ts: number; value?: number; signal?:boolean; partial?:boolean; reset?:boolean }>;
 };
 export type TerminalIndicatorPlotInfo = { units: string; points: number; firstTs?: number; lastTs?: number };
+
+/** A close-offset ATR overlay follows every close. Keep it available for
+ * volatility inspection without putting it on the price chart by default. */
+function isCloseAtrOffset(graph: IndicatorGraphDefinition, plot: IndicatorGraphPlot) {
+  if (plot.pane !== "price") return false;
+  const get = (id: string) => graph.nodes.find(node => node.id === id);
+  const isClose = (id: string) => { const node = get(id); return node?.kind === "source" && node.field === "close"; };
+  const line = get(plot.node);
+  if (line?.kind !== "add" && line?.kind !== "subtract") return false;
+  const width = isClose(line.left) ? get(line.right) : line.kind === "add" && isClose(line.right) ? get(line.left) : undefined;
+  if (width?.kind === "atr") return true;
+  if (width?.kind !== "multiply") return false;
+  const left = get(width.left), right = get(width.right);
+  return left?.kind === "atr" && right?.kind === "constant" || right?.kind === "atr" && left?.kind === "constant";
+}
+
+export function terminalIndicatorVisible(study: TerminalChartIndicator, preferences: Readonly<Record<string, boolean>>) {
+  return preferences[study.id] ?? !study.atrOffset;
+}
 /** A short live capture and retained history may contain the same studies.
  * Their different clocks need a fresh fit instead of inheriting a minute-wide
  * viewport on a month of hourly bars. Polling the same source preserves zoom. */
@@ -41,9 +60,10 @@ export function terminalChartIndicator(manifest: IndicatorManifest, result: Indi
  * existing price axis; compatible outputs from one tool share one study pane. */
 export function terminalChartIndicators(manifest:IndicatorManifest,result:IndicatorResult,instId:string,stream:"spot"|"perpetual",bucketMs?:number):TerminalChartIndicator[]{
   if(manifest.format!=="pulse-indicator-v4")return [terminalChartIndicator(manifest,result,instId,stream,bucketMs)];
-  return (result.outputs??[]).map(({plot,points,quantityUnits})=>{
+  const outputs=result.outputs??[],offsets=new Set(outputs.filter(({plot})=>isCloseAtrOffset(manifest.graph,plot)).map(({plot})=>plot.id));
+  return outputs.map(({plot,points,quantityUnits})=>{
     const units=plot.unit==="price"?(instId.split("-")[1]??"USDT"):plot.unit==="percent"?"%":plot.unit==="volume"?(quantityUnits==="base"?instId.split("-")[0]:quantityUnits==="contracts"?"contracts":stream==="spot"?instId.split("-")[0]:"contracts"):"scalar";
-    return {calculation:manifest.graph.nodes.some(node=>node.kind==="kernel")?"hybrid":"host",id:`${manifest.id}@${manifest.version}:${plot.id}`,parentId:`${manifest.id}@${manifest.version}`,title:plot.label,publisher:manifest.author,instId,units,status:result.status,source:result.provenance.source,reason:result.reason,windowStart:result.provenance.windowStart,windowEnd:result.provenance.windowEnd,bucketMs:result.provenance.graph?.sourceIntervalMs??bucketMs,plot:plot.style,pane:plot.pane,group:`${manifest.id}@${manifest.version}:${units}`,color:plot.color,points:points.map(point=>({...point}))};
+    return {calculation:manifest.graph.nodes.some(node=>node.kind==="kernel")?"hybrid":"host",id:`${manifest.id}@${manifest.version}:${plot.id}`,parentId:`${manifest.id}@${manifest.version}`,title:plot.label,publisher:manifest.author,instId,units,status:result.status,source:result.provenance.source,reason:result.reason,windowStart:result.provenance.windowStart,windowEnd:result.provenance.windowEnd,bucketMs:result.provenance.graph?.sourceIntervalMs??bucketMs,plot:plot.style,pane:plot.pane,group:`${manifest.id}@${manifest.version}:${units}`,color:plot.color,...(offsets.size<outputs.length&&offsets.has(plot.id)?{atrOffset:true}:{}),points:points.map(point=>({...point}))};
   });
 }
 
@@ -88,7 +108,11 @@ export function terminalIndicatorPrimaryClock(study: TerminalChartIndicator, can
   if(!candles.length)return {...study,points:[]};
   if(study.sourceKind==="completed-ohlcv"){
     const points=new Map(study.points.map(point=>[point.ts,point]));
-    return {...study,bucketMs:undefined,points:candles.map(candle=>points.get(candle.ts)??{ts:candle.ts})};
+    return {...study,bucketMs:undefined,points:candles.flatMap((candle,i)=>{
+      const next=i?candleCloseTime(candles[i-1].ts,timeframe):null;
+      const value=points.get(candle.ts)??{ts:candle.ts};
+      return next!==null&&next<candle.ts?[{ts:next},value]:[value];
+    })};
   }
   const slots=candles.map(c=>({start:c.ts,end:candleCloseTime(c.ts,timeframe)})).filter((s):s is {start:number;end:number}=>s.end!==null);
   const last=slots.at(-1);if(last){const end=candleCloseTime(last.end,timeframe);if(end!==null)slots.push({start:last.end,end});}

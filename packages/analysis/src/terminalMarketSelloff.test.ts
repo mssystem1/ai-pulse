@@ -64,9 +64,12 @@ test("Terminal replays the Dec 3 selloff with one sourced plan and completed-can
     assert.deepEqual(vwap.points.map(p=>p.ts),anchored.map(c=>c.ts));
     const value=anchored.reduce((sum,c)=>sum+c.quoteVolume!,0)/anchored.reduce((sum,c)=>sum+c.volume,0);
     assert.ok(Math.abs(vwap.points.at(-1)!.value-value)<1e-6);
-    assert.equal(globalDefaultChartLayers(report).vwapBands,true);
+    assert.equal(globalDefaultChartLayers(report).vwapBands,false);
     const svg=globalReportChartSvg(report)!;
     assert.match(svg,/data-setup-study="AVWAP"/);
+    assert.doesNotMatch(svg,/data-wave-(?:swings|label)|data-channel-projection|data-channel="/);
+    const reduced=globalReportChartSvg(report,{layers:{rsi:false,volume:false,waves:true}})!;
+    assert.doesNotMatch(reduced,/data-wave-(?:swings|label)|data-candle-volume|RSI14 ·/);
     if(entry===null)assert.doesNotMatch(svg,/data-trade-plan=|TRADE PLAN · ENTRY/);
     else assert.match(svg,/data-trade-plan=/);
   }

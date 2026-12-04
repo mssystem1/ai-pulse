@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStudyIndicatorPackage, createGraphIndicatorPackage, parseIndicatorScript, evaluateIndicator, indicatorMarketCatalog, indicatorStudyTemplates, type IndicatorInput } from "@pulse/domain";
-import { terminalExecutionViewportKey, terminalChartIndicator, terminalChartIndicators, terminalIndicatorPrimaryClock, terminalIndicatorEvents, terminalIndicatorSpotPriceContext, terminalIndicatorPlotInfo, terminalIndicatorPriceFormat, terminalIndicatorSeries, type TerminalChartIndicator } from "./terminalIndicatorChart";
+import { createStudyIndicatorPackage, createGraphIndicatorPackage, parseIndicatorScript, evaluateIndicator, indicatorMarketCatalog, indicatorGraphTemplates, indicatorStudyTemplates, type IndicatorInput } from "@pulse/domain";
+import { terminalExecutionViewportKey, terminalChartIndicator, terminalChartIndicators, terminalIndicatorPrimaryClock, terminalIndicatorEvents, terminalIndicatorSpotPriceContext, terminalIndicatorPlotInfo, terminalIndicatorPriceFormat, terminalIndicatorSeries, terminalIndicatorVisible, type TerminalChartIndicator } from "./terminalIndicatorChart";
 
 const input = (units: "base" | "contracts" = "base"): IndicatorInput => ({
   instId: "BTC-USDT", timeframe: "1Dutc", source: "retained-executions", status: "available",
@@ -147,4 +147,35 @@ test("price studies cannot round another frame or a forming candle onto a comple
   const study:TerminalChartIndicator={id:"price",title:"ATR",units:"USDT",status:"available",source:"spot",sourceKind:"completed-ohlcv",windowStart:start,windowEnd:start+3*day,points:[{ts:start,value:100},{ts:start+day+60000,value:999},{ts:start+2*day,value:888}]};
   const plotted=terminalIndicatorPrimaryClock(study,[{ts:start},{ts:start+day}],"1Dutc");
   assert.deepEqual(plotted.points,[{ts:start,value:100},{ts:start+day}]);
+});
+
+test("the two close-offset ATR outputs can be restored independently of the ATR pane",()=>{
+  const template=indicatorGraphTemplates().find(item=>item.id==="atr")!;
+  const manifest=graphManifest(template.script.replace("Close plus 2 ATR","Volatility upper"));
+  const data=priceAndFuturesInput();
+  const candles=Array.from({length:24},(_,i)=>({ts:(i+1)*1000,end:(i+2)*1000,open:100+i,high:102+i,low:99+i,close:101+i,volume:10}));
+  data.price={...data.price!,knownAt:25_000,windowEnd:25_000,candles};
+  data.now=25_000;
+  const points=terminalChartIndicators(manifest,evaluateIndicator(manifest,data),"BTC-USDT","spot");
+  const [atr,upper,lower]=points;
+  assert.deepEqual(points.map(study=>terminalIndicatorVisible(study,{})),[true,false,false]);
+  assert.equal(upper.title,"Volatility upper");
+  assert.equal(atr.pane,"indicator");
+  assert.equal(upper.pane,"price");
+  assert.equal(atr.points.at(-1)?.value,3);
+  assert.equal(upper.points.at(-1)?.value,candles.at(-1)!.close+6);
+  assert.equal(lower.points.at(-1)?.value,candles.at(-1)!.close-6);
+  const chosen={[upper.id]:true,[atr.id]:false};
+  assert.equal(terminalIndicatorVisible({...upper,timeframe:"1Wutc"},chosen),true);
+  assert.equal(terminalIndicatorVisible(lower,chosen),false);
+  assert.equal(terminalIndicatorVisible(atr,chosen),false);
+  const overlayOnly=graphManifest(template.script.split("\n").filter(line=>!line.startsWith('plot(volatility,')).join("\n"));
+  assert.ok(terminalChartIndicators(overlayOnly,evaluateIndicator(overlayOnly,data),"BTC-USDT","spot").every(plot=>terminalIndicatorVisible(plot,{})));
+});
+
+test("a missing completed primary candle inserts a gap in an applied price line",()=>{
+  const now=Date.UTC(2026,11,1),day=86_400_000;
+  const study:TerminalChartIndicator={id:"gap",title:"ATR",units:"USDT",status:"partial",source:"spot",sourceKind:"completed-ohlcv",windowStart:now,windowEnd:now+3*day,points:[{ts:now,value:17},{ts:now+2*day,value:18}]};
+  const visible=terminalIndicatorPrimaryClock(study,study.points,"1Dutc");
+  assert.deepEqual(terminalIndicatorSeries(visible),[{time:now/1000,value:17},{time:(now+day)/1000},{time:(now+2*day)/1000,value:18}]);
 });

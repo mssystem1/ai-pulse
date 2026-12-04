@@ -12,13 +12,13 @@ const stamp=(ts:number)=>Math.floor(ts/1000) as UTCTimestamp;
 /** Execution bars cannot share a daily/week candle axis without collapsing
  * into a dot. Keep their actual clock visible by default, below the primary
  * chart; price-based indicators remain aligned with the primary candles. */
-export function TerminalExecutionStudies({studies,instId,timeframe}:{studies:TerminalChartIndicator[];instId:string;timeframe:string}){
+export function TerminalExecutionStudies({studies,applied=studies,instId,timeframe}:{studies:TerminalChartIndicator[];applied?:readonly TerminalChartIndicator[];instId:string;timeframe:string}){
  const appearance=useGlobalChartAppearance();
  const ref=useRef<HTMLDivElement>(null),labels=useRef<Record<string,HTMLDivElement|null>>({});
  const viewport=useRef<{key:string;range:{from:Time;to:Time}|null}|null>(null);
  const groups=useMemo(()=>[...new Set(studies.filter(item=>item.points.some(point=>Number.isFinite(point.value))).map(item=>item.group??item.id))],[studies]);
  const height=180+groups.length*150;
- const identity=terminalExecutionViewportKey(instId,timeframe,studies);
+ const identity=terminalExecutionViewportKey(instId,timeframe,applied);
  useEffect(()=>{
   if(!ref.current||!groups.length)return;
   const paint=(color:string)=>globalChartColor(color,appearance);

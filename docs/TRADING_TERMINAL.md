@@ -59,6 +59,14 @@ Value anchors/windows, setup expiry and entry/stop/target interpretation follow 
 
 The primary close fixes the evidence cutoff for a new setup. The planner uses open and close for the body and directional change, highs and lows to test levels and locate protection, and ATR for volatility. A structural reversal against higher-timeframe context also needs directional follow-through and volume at least equal to the previous 20 consecutive primary candles' average. Finer candles can establish when already-published prices were reached. A published passive limit keeps its original entry rules.
 
+### Chart indicator controls
+
+The setup view starts with candles, volume, EMA 12/25, anchored VWAP and RSI 14 when the corresponding data is available. Use **More chart studies** to inspect support and resistance, VWAP bands, longer moving averages, volatility, volume profile or footprint data. **Structure view** adds support and resistance and one supported parallel channel. The Terminal chart uses confirmed price structure and omits Elliott labels.
+
+The **recent swing channel** searches up to 64 candles, with base anchors at least 12 bars apart. It helps locate price within the recent swing. The **wider trend channel** searches up to 180 candles, with a 40-bar minimum between base anchors. It helps compare today's move with the wider corridor on the same timeframe. Both need at least two confirmed touches on each rail and a fitted history of closes. Switch between channels to compare them. The thinner midpoint marks half the distance between the rails. A close outside a retained channel is labeled. Terminal channel rails stop at the last completed candle.
+
+Use **Applied indicators** to show or hide individual lines and panes. The ATR template contains the ATR 14 pane plus two optional price lines at each candle's close ± 2 ATR. They move with each close and show the scale of recent volatility. The two lines start hidden. You can turn on either line while keeping the ATR pane visible. The browser remembers output visibility for the current wallet. **Reset studies** restores display defaults, and trading calculations keep the saved Entry, SL and TP.
+
 AI explanations receive the same deterministic qualification and payoff as the UI, separately from price-event progress. A confirmed retest or observed entry-area touch can still have `qualified=false` and `WAIT`. Neither establishes a venue fill. Questions about an older saved setup distinguish its assessment from current market eligibility.
 
 Published opportunities are bound to a durable owner-scoped scenario ledger. Refresh updates market evidence while preserving the original prices, targets, start time and deadlines. The saved execution policy determines whether a target reached before entry ends the opportunity. The entry deadline can be earlier than the overall setup expiry. Recovery uses retained scenario records and verified market history.
