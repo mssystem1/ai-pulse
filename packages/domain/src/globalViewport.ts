@@ -3,8 +3,9 @@ import type {GlobalChartLayers} from "./globalChart.js";
 import {globalChannelBounds} from "./globalChannels.js";
 import {globalFrameReference} from "./globalContext.js";
 import {globalSetupStudySeries} from "./globalSetupStudies.js";
+import {globalWaveOutlook} from "./globalWaveOutlook.js";
 
-export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean};
+export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean;waves?:boolean};
 export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
   if(report.tier==="pro"&&report.decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&report.indicators.ema?.some(e=>e.points.length))return {
     studyScale:"context" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
@@ -53,6 +54,9 @@ export function globalStructuralScaleValues(report:GlobalReport,start:number,lay
   }
   if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start&&p.ts<=end&&p.value>0).map(p=>p.value));
   if(layers.fibonacci){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
+  if(layers.waves&&report.terminalSetup&&last.ts>=start&&last.ts<=end){
+    for(const path of globalWaveOutlook(report)?.paths??[])if(path.objectives.length)values.push(path.trigger.price,...path.objectives.map(ref=>ref.price));
+  }
   return values;
 }
 export function globalFibonacciDescription(report:GlobalReport):string[]{

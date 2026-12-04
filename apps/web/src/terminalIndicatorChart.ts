@@ -28,7 +28,7 @@ function isCloseAtrOffset(graph: IndicatorGraphDefinition, plot: IndicatorGraphP
 }
 
 export function terminalIndicatorVisible(study: TerminalChartIndicator, preferences: Readonly<Record<string, boolean>>) {
-  return preferences[study.id] ?? true;
+  return preferences[study.id] ?? !study.atrOffset;
 }
 /** A short live capture and retained history may contain the same studies.
  * Their different clocks need a fresh fit instead of inheriting a minute-wide

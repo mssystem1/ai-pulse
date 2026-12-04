@@ -1,4 +1,4 @@
-import {globalSetupAdmission} from "@pulse/domain";
+import {globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
 import type {GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 import {applyGlobalStrategyMix,globalStrategyMixObjectives} from "./globalStrategyMix.js";
 import {candleCloseTime,candleLevelTouchedAfter,globalPrimaryTargetFirstContact,globalCanonicalStructuralTargets,globalPrimaryStructuralObstacles,type GlobalReport} from "@pulse/schemas";
@@ -169,6 +169,18 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     }
   }
   if(!targets.length)return;
+  if(report.terminalSetup?.primaryCloseAt!==undefined&&family==="breakout_retest"&&targets[0].basis!=="measured_projection"&&targets.length<3){
+    // A completed continuation can extend the exit ladder. It inherits the
+    // existing entry, structural stop and nearer objectives from the setup.
+    const outlook=globalWaveOutlook(report),wave=outlook?.paths.find(path=>path.direction===(sign>0?"up":"down"));
+    for(const projection of wave?.objectives??[]){
+      const {measure,price,basis,ts}=projection;
+      if(measure?.breakoutTs===undefined||(basis!=="range-height"&&basis!=="equal-legs")||sign*(price-targets.at(-1)!.price)<=tick||!unplayed(price,measure.knownAt))continue;
+      if(basis==="equal-legs"&&sign*(primaryLast.close-measure.anchors[1].price)<=0)continue;
+      targets.push({price,timeframe:primaryTimeframe,anchorTs:ts,knownAt:measure.knownAt,basis:"measured_projection",waveProjection:{method:basis,anchorIds:measure.anchors.map(a=>a.id)}});
+      if(targets.length===3)break;
+    }
+  }
   const barriers=globalRouteObstacles(report,side,Boolean(entryReaction)).filter(a=>sign*(a.price-entry)>tick&&sign*(targets[0].price-a.price)>tick).sort((a,b)=>sign*(a.price-b.price)).slice(0,5);
   report.discretionaryPlan={family,entryBasis,...(entryReaction?{entryReaction}:{}),...(evidence?{evidence}:{}),objectiveTimeframe:primaryTimeframe,barriers,version:"discretionary-plan-v5",requiresNewTestAfter:cutoff,side,entry,stop,reference,stopBasis:{price:stopBasis.price,timeframe:stopBasis.timeframe,anchorTs:stopBasis.anchorTs,knownAt:stopBasis.knownAt},targets};
   applyGlobalPriceZones(report,settings);

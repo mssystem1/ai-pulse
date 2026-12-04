@@ -13,11 +13,11 @@ test("a weekly wave reference already passed by the latest quote retains its com
   report.candles=Array.from({length:4},(_,i)=>({ts:start+i*week,open:99,close:100,low:96,high:i===0?140:i===1?120:105,volume:10,confirmed:true}));
   report.indicators.pivots=[{id:"far",price:140,ts:start,confirmedAt:start+week,kind:"high"},{id:"near",price:120,ts:start+week,confirmedAt:start+2*week,kind:"high"}];
   const render=(quote:number)=>renderToStaticMarkup(createElement(TerminalWaveOutlook,{report,quote,onFit:()=>{}}));
-  assert.match(render(115),/data-wave-trigger="120" data-wave-objective="140" data-wave-past-quote="false"/);
+  assert.match(render(115),/data-wave-objective="140" data-wave-past-quote="false"/);
   const passed=render(145);
-  assert.match(passed,/data-wave-trigger="120" data-wave-objective="140" data-wave-past-quote="true"/);
+  assert.match(passed,/data-wave-objective="140" data-wave-past-quote="true"/);
   assert.match(passed,/If 1W \(UTC\) closes above 120/);
-  assert.match(passed,/The latest quote is already at or beyond this level\./);
+  assert.match(passed,/Already passed by the latest quote/);
 });
 
 test("restored chart defaults show the volume and RSI controls as enabled",()=>{

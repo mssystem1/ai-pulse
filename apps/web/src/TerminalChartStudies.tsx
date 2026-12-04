@@ -31,7 +31,7 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
   });
   const toggle=(key:keyof GlobalChartLayers,name:string,hint:string,ready=true)=><button type="button" key={key} data-study-key={key}
     aria-pressed={ready&&isEnabled(layers,key)} disabled={!ready} onClick={()=>change(key)} title={hint}>{name}</button>;
-  const visibilityHint=label("Each line can be hidden independently. ATR offsets move with each candle close and visualize volatility.","每条线都可单独隐藏。ATR 偏移线随每根 K 线的收盘价移动，用于观察波动。");
+  const visibilityHint=label("ATR price overlays start hidden. You can show each line independently.","ATR 价格叠加线默认隐藏，可分别开启。");
 
   return <section className="terminal-chart-studies" aria-label={label("Chart indicators","图表指标")}>
     <div className="global-layer-controls">

@@ -20,7 +20,7 @@ import {globalHorizonContextAnnotations,globalHorizonContextLines} from "./globa
 import {globalDefaultChartLayers,globalStructuralScaleValues,globalStructuralWindow,globalMeasuredFib,globalChannelAvailability} from "./globalViewport.js";
 
 export type GlobalChartLayers = { studyScale?:"setup"|"context";allSmas?: boolean; sma?:boolean; ema?:boolean; vwapBands?:boolean; range?:boolean; volumeProfile?:boolean;footprint?:boolean; waves?:boolean; regression?: boolean; fibonacci?: boolean; vwap?: boolean; pivots?: boolean; atr?: boolean; channel?: boolean; localChannel?:boolean; channelMid?:boolean; volume?:boolean; rsi?:boolean };
-export type GlobalChartOptions = { layers?: GlobalChartLayers; selectedPathId?: string | null; showScenarios?: boolean; fullHistory?: boolean; structure?: boolean; fitFibonacci?:boolean; quoteMarker?:{price:number;ts:number;kind:"current"|"snapshot"}; showQuoteMarker?:boolean; showCloseLabel?:boolean; priceBadgeAvoidYs?:number[] };
+export type GlobalChartOptions = { layers?: GlobalChartLayers; selectedPathId?: string | null; showScenarios?: boolean; fullHistory?: boolean; structure?: boolean; fitFibonacci?:boolean; quoteMarker?:{price:number;ts:number;kind:"current"|"snapshot"}; waveQuote?:number; showQuoteMarker?:boolean; showCloseLabel?:boolean; priceBadgeAvoidYs?:number[] };
 export type GlobalChartCoordinates = { x: (ts: number) => number | null; y: (price: number) => number | null; left: number; right: number; top: number; bottom: number; historyEnd: number };
 export const escapeGlobalSvg = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));
 const line = (x1: number, y1: number, x2: number, y2: number, color: string, width = 1, dash = "") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
@@ -152,9 +152,36 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     const latest=g.x(report.candles.at(-1)!.ts);
     if(latest!==null&&latest>=left+100&&latest<=historyEnd){
       for(const path of outlook.paths){
-        const trigger=g.y(path.trigger.price),objective=path.objective?g.y(path.objective.price):null;
+        const trigger=g.y(path.trigger.price);
         if(visible(trigger))svg+=`<g data-wave-guide="trigger" data-wave-side="${path.direction}">${line(latest-96,trigger,latest-4,trigger,"#b58aff",1.2,"5 4")}</g>`;
-        if(visible(objective))svg+=`<g data-wave-guide="objective" data-wave-side="${path.direction}">${line(latest-72,objective,latest-4,objective,"#b58aff",.9,"2 4")}</g>`;
+      }
+    }
+    const room=right-historyEnd,startY=g.y(outlook.close);
+    if(latest!==null&&latest>=left&&latest<=historyEnd&&room>=95&&visible(startY)){
+      const forecast=outlook.paths.map(path=>{
+        const up=path.direction==="up",gate=g.y(path.trigger.price);
+        const pending=path.objectives.filter(ref=>options.waveQuote===undefined||(up?ref.price>options.waveQuote:ref.price<options.waveQuote));
+        return {path,up,gate,pending};
+      }).filter(({path,gate,pending})=>pending.length&&(path.brokenAtClose||visible(gate)));
+      if(forecast.length){
+        const heading=report.lang==="zh"?"条件波浪路径":"CONDITIONAL WAVE PATHS";
+        if(options.showScenarios===false)svg+=line(historyEnd,top,historyEnd,bottom,"#536175",1,"4 5")+text(historyEnd+9,top-9,heading,"#b58aff",9);
+        else if(room>=245)svg+=text(right-8,top-9,heading,"#b58aff",9,"end");
+      }
+      for(const {path,up,gate,pending} of forecast){
+        const color=up?"#b58aff":"#e394cf",labelX=right-8;
+        const marks=pending.map((ref,i)=>({ref,x:historyEnd+room*(.43+.41*(i+1)/pending.length),y:g.y(ref.price)})).filter(mark=>visible(mark.y));
+        if(!marks.length)continue;
+        const route=[{x:latest,y:startY},...(!path.brokenAtClose&&visible(gate)?[{x:historyEnd+room*.25,y:gate}]:[]),...marks];
+        const end=route.at(-1)!,previous=route.at(-2)!,angle=Math.atan2(end.y!-previous.y!,end.x-previous.x);
+        const arrow=[{x:end.x-8*Math.cos(angle)+3*Math.sin(angle),y:end.y!-8*Math.sin(angle)-3*Math.cos(angle)},end,{x:end.x-8*Math.cos(angle)-3*Math.sin(angle),y:end.y!-8*Math.sin(angle)+3*Math.cos(angle)}];
+        svg+=`<g data-wave-projection="${path.direction}" data-wave-gate="${path.trigger.price}" data-wave-targets="${marks.map(mark=>mark.ref.price).join(',')}"><title>${report.lang==="zh"?"条件波浪路径。时间间距仅为示意。":"Conditional wave path. Horizontal spacing does not represent target dates."}</title><polyline points="${route.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="5 4"/><polyline points="${arrow.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+        for(const [i,{ref,x,y}] of marks.entries()){
+          svg+=`<g data-wave-guide="objective" data-wave-side="${path.direction}" data-wave-price="${ref.price}"><circle cx="${x}" cy="${y}" r="2.8" fill="${color}"/>`;
+          if(i===0||Math.abs(y!-marks[i-1].y!)>=14)svg+=text(labelX,y!+(up?-7:12),globalPrice(report,ref.price),color,10,"end");
+          svg+="</g>";
+        }
+        svg+="</g>";
       }
     }
   }
@@ -267,7 +294,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
  * capture; an in-app overview may supply a separately labeled current marker. */
 export function globalReportChartSvg(report: GlobalReport, options: GlobalChartOptions = {}): string | null {
   if (report.candles.length < 2) return null;
-  const pro = report.tier === "pro", width = 1300, priceBottom = 548, top = 132, left = 62, historyEnd = report.terminalSetup?.rejection?1080:818, right = 1110,layers={...globalDefaultChartLayers(report),...options.layers},entryTop=pro?774:595,entryImage=globalEntryStudySvg(report,1250,options.selectedPathId),flow=pro&&layers.footprint?globalOrderFlowStudy(report,1250):null,flowTop=entryTop+(entryImage?240:0),footerTop=flowTop+(flow?flow.height+15:0);
+  const pro = report.tier === "pro", width = 1300, priceBottom = 548, top = 132, left = 62, layers={...globalDefaultChartLayers(report),...options.layers},historyEnd = report.terminalSetup?.rejection&&!layers.waves?1080:818, right = 1110,entryTop=pro?774:595,entryImage=globalEntryStudySvg(report,1250,options.selectedPathId),flow=pro&&layers.footprint?globalOrderFlowStudy(report,1250):null,flowTop=entryTop+(entryImage?240:0),footerTop=flowTop+(flow?flow.height+15:0);
   const decision=globalDecision(report),primary=globalTradePlan(report);
   const legacyFooterLines=[...new Set([globalDecisionTitle(report),decision.route,...globalSetupEvidenceLines(report),...globalCurrentMarketLines(report),...(decision.direction==="BUY / SELL"?decision.scenarios.map(s=>s.line):[decision.nextCondition]),...globalNextSetupLines(report).slice(report.decisionVersion==="decision-v5"?0:1).filter(line=>!line.startsWith("First-objective")&&!line.startsWith("Reassess")),decision.changeView,
     ...(decision.rewardLine&&decision.direction!=="BUY / SELL"?[decision.rewardLine]:[]),...(decision.qualified&&decision.risk?[`${report.lang==="zh"?"风险参考":"Risk reference"}: ${decision.risk.percent.toFixed(2)}% · ${decision.risk.atr?.toFixed(2)} ATR14`]:[]),
@@ -316,7 +343,7 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
   report.indicators.sma.forEach((s, i) => { if (periods.includes(s.period)) drawSeries(s.points, smaColors[i]); });
   if (pro && layers.regression && report.indicators.regression) for (const series of [report.indicators.regression.upper, report.indicators.regression.mid, report.indicators.regression.lower]) drawSeries(series, "#31b8da", "4 3");
   for(const study of globalSetupStudySeries(report,layers)){svg+=`<g data-setup-study="${escapeGlobalSvg(study.name)}">`;drawSeries(study.points,study.color,study.dash?"4 4":"");svg+="</g>";}
-  svg += globalChartAnnotations(report, g, { ...options, layers });
+  svg += globalChartAnnotations(report, g, { ...options, layers,showScenarios:report.terminalSetup?.rejection?false:options.showScenarios });
   const unit = parseCandleTimeframe(report.snapshot.timeframe)?.unit;
   const axisDate = (ts: number) => ["day", "week", "month"].includes(unit ?? "") ? new Date(ts).toISOString().slice(0, 10) + " UTC" : new Date(ts).toISOString().slice(5, 16).replace("T", " ") + " UTC";
   svg += text(right, priceBottom + 25, new Date(report.snapshot.observedAt).toISOString().slice(11,19)+" (UTC)", "#a5b7cd", 10, "end");

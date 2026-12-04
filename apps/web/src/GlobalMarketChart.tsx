@@ -192,7 +192,6 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       series.setData(completedStudyData(saved.points,data,report.snapshot.timeframe));
       visibility.push(value=>series.applyOptions({visible:Boolean(value[key]&&(key!=="vwapBands"||value.vwap))}));
     }
-    updateLayers.current=value=>visibility.forEach(update=>update(value));
     if (showRsi) {
       addLine(report.indicators.rsi.points, "#d4b479", 1);
       for (const value of [30, 50, 70]) addLine([{ ts: data[0].ts, value }, { ts: last.ts, value }], value===30?"#355e55":value===70?"#7a4659":"#465265", 1, 1, true);
@@ -249,16 +248,22 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       const from=logicalAt(first.ts),to=logicalAt(lastTs);
       if(scale.width()<=0||from===null||to===null)return false;
       defaultWindow=automatic;
-      scale.setVisibleLogicalRange(globalLogicalSetupWindow(from,to,scale.width(),full,!report.terminalSetup?.rejection));
+      scale.setVisibleLogicalRange(globalLogicalSetupWindow(from,to,scale.width(),full,!report.terminalSetup?.rejection||Boolean(layerState.current.waves)));
       return true;
     };
     const resetView=()=>showWindow(globalSetupWindow(report),false,true);
+    let waveVisible=Boolean(layerState.current.waves);
+    updateLayers.current=value=>{
+      visibility.forEach(update=>update(value));
+      if(report.terminalSetup?.rejection&&defaultWindow&&waveVisible!==Boolean(value.waves))resetView();
+      waveVisible=Boolean(value.waves);
+    };
     reset.current = ()=>{if(viewport.current?.key===viewportKey)viewport.current.defaultWindow=true;resetView();};
     history.current=()=>showWindow(data.length,true);
     fitFib.current=()=>showWindow(globalStructuralWindow(report,true));
     fitWave.current=()=>{
       const start=data.findIndex(candle=>candle.ts===report.waveCount.anchors[0]?.ts);
-      if(start>=0)showWindow(Math.min(data.length,data.length-start+4));
+      showWindow(start<0?globalSetupWindow(report):Math.min(data.length,data.length-start+4));
     };
     focus.current=()=>showWindow(Math.max(180,globalSetupWindow(report)));
     const chartElement=chart.chartElement(),markUserViewport=()=>{defaultWindow=false;};
@@ -331,7 +336,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
         // into older history. Keep the native candles usable at every zoom.
         const canShowMap=!report.terminalSetup?.rejection&&historyEnd!==null&&historyEnd>=8&&historyEnd+70<right;
         const quoteY=quoteState.current?candles.priceToCoordinate(quoteState.current.price):null;
-        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
+        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,waveQuote:quoteState.current?.kind==="current"?quoteState.current.price:undefined,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
       }
       frame = requestAnimationFrame(render);
     }; frame = requestAnimationFrame(render);

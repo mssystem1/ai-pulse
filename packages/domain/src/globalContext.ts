@@ -21,11 +21,14 @@ export function globalContextRelation(report:GlobalReport,side:"long"|"short"|"n
   if(a==="unknown")return "unavailable";if(a==="neutral")return "mixed";
   return (a==="supports")===(side==="long")?"aligned":"opposing";
 }
-export function globalContextRequired(report:GlobalReport):boolean {return Boolean(report.decisionVersion)||report.tier==="pro";}
+export function globalContextRequired(report:GlobalReport):boolean {return report.terminalSetup?.contextUse!=="advisory"&&(Boolean(report.decisionVersion)||report.tier==="pro");}
 export function globalContextLine(report:GlobalReport,side:"long"|"short"|"none"):string {
   const zh=report.lang==="zh",frame=report.context.timeframe,relation=globalContextRelation(report,side);
   const name=frame?`${globalFrameName(frame)} (${globalSession(frame)})`:zh?"高周期":"Higher timeframe";
-  if(relation==="unavailable")return zh?`${name} 背景暂不可用；需复核后再评估入场。`:`${name} context unavailable; recheck before assessing entry.`;
+  if(relation==="unavailable"){
+    if(report.terminalSetup?.contextUse==="advisory")return zh?`${name} 背景暂不可用。`:`${name} context unavailable.`;
+    return zh?`${name} 背景暂不可用；需复核后再评估入场。`:`${name} context unavailable; recheck before assessing entry.`;
+  }
   const labels=zh?{aligned:"与本次方向一致",opposing:"与本次方向相反",mixed:"方向混合"}:{aligned:"aligned",opposing:"opposing",mixed:"mixed"};
   const row=report.hierarchy?.find(r=>r.timeframe===frame),mean=report.context.sma55.at(-1)?.value,close=report.context.candles.at(-1)?.close;
   const measure=!row&&mean&&close?(zh?` · 收盘位于 SMA55 ${close>mean?"上方":"下方"}`:` · close ${close>mean?"above":"below"} SMA55`):"";

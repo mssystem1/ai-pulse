@@ -1,6 +1,6 @@
 import {candleCloseTime,type GlobalReport} from "@pulse/schemas";
 import {deriveGlobalEntryPlan} from "./globalEntryPlan.js";
-import {globalContextRelation} from "./globalContext.js";
+import {globalContextRelation,globalContextRequired} from "./globalContext.js";
 
 type Plan=NonNullable<GlobalReport["tradePlan"]>;
 export type GlobalSetupSelection={
@@ -100,6 +100,6 @@ export function selectSingleGlobalSetup(report:GlobalReport):{selection:GlobalSe
   mapped.sort((a,b)=>Number(b.plan.state==="confirmed"&&!b.plan.failure)-Number(a.plan.state==="confirmed"&&!a.plan.failure)||(b.plan.retestTs??0)-(a.plan.retestTs??0)||known(b)-known(a)||a.path.id.localeCompare(b.path.id));
   const chosen=mapped[0];
   if(side!=="none"&&!chosen)limitations.unshift(say("No supported target/protection map is available for this direction. Entry is unavailable.","此方向没有受支持目标与保护映射，入场不可用。"));
-  if(chosen&&["opposing","unavailable"].includes(globalContextRelation(report,side)))limitations.push(say("Higher-timeframe context blocks entry until it is available and compatible.","高周期背景缺失或相反，入场须等待背景可用且相容。"));
+  if(chosen&&globalContextRequired(report)&&["opposing","unavailable"].includes(globalContextRelation(report,side)))limitations.push(say("Higher-timeframe context blocks entry until it is available and compatible.","高周期背景缺失或相反，入场须等待背景可用且相容。"));
   return {selection:{version:"single-setup-v4",assessment,regime,rule:chosen?rule:"none",pathId:chosen?.path.id??null,side:chosen?.route.side??"none",evidence,limitations},plan:chosen?.plan??empty};
 }

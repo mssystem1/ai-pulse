@@ -4,7 +4,7 @@ import {decodeOkxTradePrint,type MarketTradeCapture} from "./orderFlow.js";
 type Fetch = typeof fetch;
 export type TerminalParticipation = {
   capture:MarketTradeCapture|null;perpetualCapture?:MarketTradeCapture|null;reason?:string;
-  derivatives:{instId:string;knownAt:number;openInterest?:number;openInterestUsd?:number;openInterestAt?:number;fundingRate?:number;fundingTime?:number;fundingObservedAt?:number;markPrice?:number;markPriceAt?:number;reason?:string};
+  derivatives:{instId:string;knownAt:number;openInterest?:number;openInterestUsd?:number;openInterestAt?:number;fundingRate?:number;fundingTime?:number;fundingObservedAt?:number;markPrice?:number;markPriceAt?:number;fundingHistory?:{ts:number;value:number}[];openInterestHistory?:{ts:number;value:number}[];reason?:string};
   liquidity:{knownAt:number;bids?:{price:number;size:number}[];asks?:{price:number;size:number}[];sequence?:number;reason?:string};
 };
 const validInstrument=(id:string)=>/^[A-Z0-9]{2,20}-(USDT|USDC|USD)$/.test(id);
@@ -42,11 +42,27 @@ export async function loadTerminalParticipation(input:{instId:string;start:numbe
     return {source:"okx-public-history-trades",instId,priceCurrency:input.instId.split("-").at(-1)!,marketType,quantityUnit:marketType==="spot"?"base" as const:"contracts" as const,
       capturedAt:new Date(knownAt).toISOString(),coverage:{start,end,knownAt,complete:true,sha256:[createHash("sha256").update(JSON.stringify(selected)).digest("hex")]},trades:selected} satisfies MarketTradeCapture;
   };
-  const [t,oi,funding,book,perp,mark]=await Promise.allSettled([
+  const [t,oi,funding,book,perp,mark,settledFunding,hourlyInterest]=await Promise.allSettled([
     trades(),get(`/api/v5/public/open-interest?instType=SWAP&instId=${swap}`),get(`/api/v5/public/funding-rate?instId=${swap}`),get(`/api/v5/market/books?instId=${input.instId}&sz=50`),trades(swap,"perpetual"),get(`/api/v5/public/mark-price?instType=SWAP&instId=${swap}`),
+    get(`/api/v5/public/funding-rate-history?instId=${swap}&limit=60`),
+    get(`/api/v5/rubik/stat/contracts/open-interest-history?instId=${swap}&period=1H&limit=72`),
   ]);
   const o=oi.status==="fulfilled"?oi.value.find(r=>r.instId===swap):undefined,f=funding.status==="fulfilled"?funding.value.find(r=>r.instId===swap):undefined,m=mark.status==="fulfilled"?mark.value.find(r=>r.instId===swap):undefined;
   const derivatives:TerminalParticipation["derivatives"]={instId:swap,knownAt:Math.max(numeric(o?.ts)??0,numeric(f?.ts)??0,numeric(m?.ts)??0),...(o?{openInterest:numeric(o.oi),openInterestUsd:numeric(o.oiUsd),openInterestAt:numeric(o.ts)}:{}),...(f?{fundingRate:numeric(f.fundingRate),fundingTime:numeric(f.fundingTime),fundingObservedAt:numeric(f.ts)}:{}),...(m?{markPrice:numeric(m.markPx),markPriceAt:numeric(m.ts)}:{})};
+  const history=(rows:PromiseSettledResult<Record<string,unknown>[]>,size:number,read:(row:Record<string,unknown>)=>[unknown,unknown],nonnegative=false)=>{
+    const values=new Map<number,number|null>();
+    if(rows.status==="fulfilled")for(const row of rows.value.slice(0,size)){
+      const [time,raw]=read(row),ts=numeric(time),value=numeric(raw);
+      if(ts===undefined||!Number.isSafeInteger(ts)||ts<=0||ts>input.end||value===undefined||nonnegative&&value<0)continue;
+      const previous=values.get(ts);
+      values.set(ts,previous===undefined||previous===value?value:null);
+    }
+    return [...values].flatMap(([ts,value])=>value===null?[]:[{ts,value}]).sort((a,b)=>a.ts-b.ts);
+  };
+  const fundingHistory=history(settledFunding,60,row=>row.instId===swap?[row.fundingTime,row.realizedRate]:[null,null]);
+  const openInterestHistory=history(hourlyInterest,72,row=>Array.isArray(row)?[row[0],row[1]]:[null,null],true);
+  if(fundingHistory.length)derivatives.fundingHistory=fundingHistory;
+  if(openInterestHistory.length)derivatives.openInterestHistory=openInterestHistory;
   if(!o&&!f&&!m)derivatives.reason="No current perpetual OI/funding/mark source supplied for this instrument.";
   const b=book.status==="fulfilled"?book.value[0]:undefined;
   const levels=(raw:unknown)=>{if(!Array.isArray(raw)||raw.length>50)throw Error("Invalid depth bound");return raw.map(row=>{const price=numeric(row?.[0]),size=numeric(row?.[1]);if(!price||size===undefined||size<0)throw Error("Invalid depth level");return {price,size};});};

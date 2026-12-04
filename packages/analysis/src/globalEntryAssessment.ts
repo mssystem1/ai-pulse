@@ -1,6 +1,6 @@
 import {candleCloseTime,GlobalAssessmentSchema,type GlobalReport} from "@pulse/schemas";
 import type {SpotMarketContext} from "@pulse/market";
-import {deriveGlobalEntryPlan,globalArtifactReference,globalContextRelation,globalEntryCondition,globalFrameReference,selectSingleGlobalSetup} from "@pulse/domain";
+import {deriveGlobalEntryPlan,globalArtifactReference,globalContextRelation,globalContextRequired,globalEntryCondition,globalFrameReference,selectSingleGlobalSetup} from "@pulse/domain";
 import {completedGlobalCandles,globalConfirmedPivots,globalFrameEvidence,globalSma,globalWilderIndicators} from "./globalReport.js";
 import {assessGlobalScenarioReport} from "./globalScenarioAssessment.js";
 
@@ -37,7 +37,7 @@ export function assessGlobalEntryReport(saved:GlobalReport,market:SpotMarketCont
   const firstTarget=saved.levels.find(l=>l.id===original.targetIds[0]);
   if(saved.strategy?.targetPolicy==="active-zones-v1"&&firstTarget&&original.side!=="none"&&primaryBars.some(c=>c.ts>(saved.snapshot.lastCandleTs??Infinity)&&(original.side==="long"?1:-1)*(c.close-firstTarget.price)>10**-saved.snapshot.pricePrecision*.5))blockers.push("target_reached");
   if(primaryBars.length<55||primaryNext===null||cutoff>primaryNext+60000)blockers.push("history");
-  if(["unavailable","opposing"].includes(globalContextRelation(report,plan.side)))blockers.push("context");
+  if(globalContextRequired(report)&&["unavailable","opposing"].includes(globalContextRelation(report,plan.side)))blockers.push("context");
   const revised=(before:GlobalReport["candles"],after:GlobalReport["candles"])=>after.some(c=>{const old=before.find(o=>o.ts===c.ts);return old&&["open","high","low","close"].some(k=>old[k as "open"]!==c[k as "open"]);});
   if(revised(saved.candles,completedGlobalCandles(market))||expected!==market.bar&&revised(saved.entryStudy!.candles,candles))blockers.push("source_revised");
   if(candles.slice(-64).some((c,i,tail)=>i>0&&candleCloseTime(tail[i-1].ts,expected)!==c.ts))blockers.push("history");

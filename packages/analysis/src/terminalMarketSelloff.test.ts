@@ -5,6 +5,7 @@ import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
 import {globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
+import {applyGlobalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
 
 type Row=[number,number,number,number,number,number,number];
 const fixture=JSON.parse(gunzipSync(readFileSync(new URL("./terminalMarketSelloff.fixture.json.gz",import.meta.url))).toString()) as {
@@ -98,7 +99,7 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
     const wave=globalWaveOutlook(report)!;
     assert.equal(wave.cutoff,primaryClose);
     assert.deepEqual(globalWaveOutlook(changed),wave,"Later evidence on smaller frames cannot reprice wave references");
-    assert.ok(wave.paths.every(path=>!path.objective||(path.direction==="up"?path.objective.price>path.trigger.price:path.objective.price<path.trigger.price)));
+    assert.ok(wave.paths.every(path=>path.objectives.every(ref=>path.direction==="up"?ref.price>path.trigger.price:ref.price<path.trigger.price)));
     assert.equal(report.strategy?.entryTimeframe,timeframe);
     assert.equal(changed.currentMarket?.quote?.price,fixture.quote*1.15);
     assert.deepEqual(changed.terminalSetup,report.terminalSetup);
@@ -128,4 +129,70 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
     assert.equal(GlobalReportSchema.safeParse(tampered).success,false);
   }
   assert.ok(priced>0,"The selloff replay must exercise a genuinely priced primary-frame plan");
+});
+
+test("the completed Dec 3 daily breakdown projects 45,668 and 38,534 from actual same-frame swings",async()=>{
+  const timeframe="1Dutc",breakdown:Row=[Date.UTC(2026,11,3),58_939.50,59_642.10,50_847,52_847,50_117.96922647,2_697_159_097.4359365];
+  const observedAt="2026-12-04T00:00:01.000Z",cutoff=Date.parse(observedAt);
+  const replay=(weekly:"source"|"missing"|"up")=>createTerminalMarketSnapshot({
+    instId,timeframe,now:cutoff,
+    loadMarket:async({timeframe:bar=timeframe,candleLimit})=>{
+      if(bar==="1Wutc"&&weekly==="missing")throw Error("Weekly feed unavailable");
+      const rows=(bar===timeframe?[breakdown,...fixture.frames[bar]]:fixture.frames[bar]).slice(0,candleLimit).reverse();
+      return {
+        instId,bar,source:"okx-public-spot",fetchedAt:observedAt,summary:null,
+        ticker:{instId,last:52_847,priceCurrency:"USDT",ts:String(cutoff),open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
+        candles:rows.map(([ts,open,high,low,close,volume,quoteVolume])=>{
+          if(bar==="1Wutc"&&weekly==="up")[open,high,low,close]=[200_000-open,200_000-low,200_000-high,200_000-close];
+          return {ts,open,high,low,close,volume,volumeCcy:quoteVolume,quoteVolume,confirmed:true};
+        }),
+      };
+    },
+    loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
+  });
+  const [{report},{report:missing},{report:opposing}]=await Promise.all([replay("source"),replay("missing"),replay("up")]);
+  assert.equal(missing.hierarchy?.find(row=>row.timeframe==="1Wutc")?.status,"unavailable");
+  const weekly=opposing.hierarchy?.find(row=>row.timeframe==="1Wutc")!;
+  assert.ok(weekly.price!>weekly.sma55!&&weekly.smaChange!>0);
+  assert.equal(report.terminalSetup?.contextUse,"advisory");
+  for(const alternative of [missing,opposing]){
+    assert.deepEqual(alternative.terminalSetup,report.terminalSetup);
+    assert.deepEqual(alternative.discretionaryPlan,report.discretionaryPlan);
+    assert.deepEqual(alternative.tradePlan,report.tradePlan);
+  }
+  const outlook=globalWaveOutlook(report)!;
+  const downside=outlook.paths.find(path=>path.direction==="down")!;
+  assert.equal(outlook.phase,"confirmed-swings");
+  assert.equal(downside.trigger.price,50_847);
+  assert.deepEqual(downside.objectives.map(r=>[r.price,r.basis,r.measure?.anchors.map(a=>a.price)]),[
+    [45_668,"range-height",[55_134,64_600,57_300,62_234.30]],
+    [38_534,"equal-legs",[81_200,55_134,64_600]],
+  ]);
+  assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-projection="down" data-wave-gate="50847" data-wave-targets="45668,38534"/);
+  const prior=structuredClone(report);
+  prior.snapshot.observedAt=new Date(breakdown[0]).toISOString();
+  assert.ok(globalWaveOutlook(prior)!.paths.every(path=>path.objectives.every(ref=>ref.basis!=="range-height")));
+
+  // Supply an independent retest candidate and compare its priced geometry
+  // with and without the continuation targets using the same closed evidence.
+  const retest=report.indicators.pivots.find(a=>a.kind==="low"&&a.price===57_300)!;
+  const choice={
+    side:"short",family:"breakout_retest",
+    entryBasis:{kind:"reclaimed_level",timeframe,price:retest.price,knownAt:candleCloseTime(retest.confirmedAt!,timeframe)!},
+  } as const;
+  report.terminalSetup={version:"terminal-single-v1",bias:"short",reason:"Replay candidate",primaryCloseAt:outlook.cutoff};
+  const baseline=structuredClone(report);
+  delete baseline.terminalSetup!.primaryCloseAt;
+  applyGlobalDiscretionaryPlan(baseline,{},true,choice);
+  applyGlobalDiscretionaryPlan(report,{},true,choice);
+  const plan=report.discretionaryPlan!,original=baseline.discretionaryPlan!;
+  assert.deepEqual([plan.entry,plan.stop,plan.stopBasis,plan.targets[0]],[original.entry,original.stop,original.stopBasis,original.targets[0]]);
+  assert.deepEqual(plan.targets.map(t=>t.price),[50_847,45_668,38_534]);
+  assert.deepEqual(plan.targets.slice(1).map(t=>t.waveProjection?.method),["range-height","equal-legs"]);
+  assert.equal(globalSetupAdmission(report).firstObstacleRewardRisk,globalSetupAdmission(baseline).firstObstacleRewardRisk);
+  assert.doesNotThrow(()=>GlobalReportSchema.parse(report));
+  const tampered=structuredClone(report);
+  tampered.discretionaryPlan!.targets[1].price-=100;
+  tampered.discretionaryPlan!.priceZones!.targets[1]={lower:45_568,upper:45_568};
+  assert.ok(GlobalReportSchema.safeParse(tampered).error?.issues.some(issue=>issue.message.includes("Wave objectives")));
 });

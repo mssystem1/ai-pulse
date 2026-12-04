@@ -338,6 +338,7 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
     if(report.strategy)report.strategy.entryTimeframe=market.bar;
     delete report.currentMarket;
     delete report.orderFlow;
+    if(market.bar==="1Dutc")report.terminalSetup=terminalSetupContext(report,primaryCloseAt);
   }
   if(decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&!input.retainCandidates)applySingleGlobalSetup(report);
   else report.tradePlan = selectGlobalTradePlan(report);

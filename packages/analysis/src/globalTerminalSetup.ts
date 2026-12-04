@@ -1,5 +1,5 @@
 import {candleCloseTime,type GlobalReport} from "@pulse/schemas";
-import {globalSetupAdmission} from "@pulse/domain";
+import {globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
 
 type Side="long"|"short";
 type Setup=NonNullable<GlobalReport["terminalSetup"]>;
@@ -11,6 +11,14 @@ const label=(frame:string)=>frame.replace(/utc$/,"");
 export function terminalSetupContext(report:GlobalReport,primaryCloseAt:number|null=null):Setup{
   const tf=report.snapshot.timeframe,frames=contextFrames[tf];
   const setup:Setup={version:"terminal-single-v1",bias:"neutral",reason:primaryCloseAt===null?"The weekly setup uses weekly structure and its daily entry study.":`New setups use the completed ${label(tf)} candle and structure.`,...(primaryCloseAt===null?{}:{primaryCloseAt})};
+  if(tf==="1Dutc"&&primaryCloseAt!==null){
+    const selection=report.setupSelection;
+    const bias=selection?.assessment==="long"||selection?.assessment==="short"?selection.assessment:selection?.side==="long"||selection?.side==="short"?selection.side:"neutral";
+    const outlook=globalWaveOutlook(report);
+    const volume=outlook?.volumeRatio,range=outlook?.rangeRatio,position=outlook?.closePosition;
+    const participation=volume!=null&&range!=null&&position!=null?` The daily candle traded ${volume.toFixed(2)}× average volume, ranged ${range.toFixed(2)}× average, and closed ${Math.round(position*100)}% up its range.`:"";
+    return {...setup,bias,contextUse:"advisory",reason:`Daily setup selection uses completed daily structure, momentum and reactions.${participation} Weekly trend is shown for context.`};
+  }
   if(!frames)return setup;
   const contexts=frames.flatMap(frame=>{
     const h=report.hierarchy?.find(row=>row.timeframe===frame&&row.status==="available");

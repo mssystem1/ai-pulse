@@ -27,8 +27,9 @@ for(const frame of ["1Dutc","1Wutc"] as const)for(const direction of ["up","down
   assert.equal(outlook.phase,"wave-two");
   assert.equal(path.direction,direction);
   assert.equal(path.trigger.price,invert(110));
-  assert.equal(path.objective?.price,invert(121.18));
-  assert.equal(path.objective?.basis,"wave-extension");
+  assert.equal(path.objectives[0]?.price,invert(121.18));
+  assert.equal(path.objectives[0]?.basis,"wave-extension");
+  assert.equal(path.objectives[1]?.price,invert(130));
   assert.equal(path.brokenAtClose,false);
   assert.equal(outlook.invalidation?.price,invert(100));
   assert.equal(outlook.volumeRatio,2);
@@ -47,7 +48,7 @@ test("only a completed primary close can record a wave break and a touched origi
   assert.equal(invalid.phase,"confirmed-swings");
   assert.equal(invalid.anchors.length,0);
   assert.equal(invalid.invalidation,undefined);
-  assert.ok(invalid.paths.every(path=>path.objective?.basis!=="wave-extension"));
+  assert.ok(invalid.paths.every(path=>path.objectives.every(ref=>ref.basis!=="wave-extension")));
 });
 
 test("the native and exported chart renderer restores weekly labels and price guides on selection",()=>{
@@ -57,5 +58,7 @@ test("the native and exported chart renderer restores weekly labels and price gu
   const svg=globalChartAnnotations(report,geometry,{layers:{waves:true}});
   assert.match(svg,/data-wave-label="swing-20"/);
   assert.match(svg,/data-wave-guide="objective" data-wave-side="up"/);
-  assert.doesNotMatch(globalChartAnnotations(report,geometry,{layers:{waves:false}}),/data-wave-(?:label|guide)/);
+  assert.match(svg,/data-wave-projection="up" data-wave-gate="110" data-wave-targets="121.18,130"/);
+  assert.match(globalChartAnnotations(report,geometry,{layers:{waves:true},waveQuote:122,showScenarios:false}),/data-wave-targets="130"/);
+  assert.doesNotMatch(globalChartAnnotations(report,geometry,{layers:{waves:false}}),/data-wave-(?:label|guide|projection)/);
 });

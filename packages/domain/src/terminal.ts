@@ -32,7 +32,7 @@ export type TerminalMarketTools = {
   value:TerminalToolBase & {tradeVwap?:number;sigma?:number;bands?:{lower:number;upper:number;deviations:number}[];orderFlow?:GlobalOrderFlow;sessionProfile?:GlobalOrderFlow["profile"];sessionFootprints?:GlobalOrderFlow["footprints"]};
   flow:TerminalFlowTool;
   perpetualFlow?:TerminalFlowTool;
-  derivatives:TerminalToolBase & {instrumentId?:string;openInterest?:number;openInterestUsd?:number;openInterestAt?:number;fundingRate?:number;fundingTime?:number;fundingObservedAt?:number;markPrice?:number;markPriceAt?:number;fundingKind?:"current-estimate"};
+  derivatives:TerminalToolBase & {instrumentId?:string;openInterest?:number;openInterestUsd?:number;openInterestAt?:number;fundingRate?:number;fundingTime?:number;fundingObservedAt?:number;markPrice?:number;markPriceAt?:number;fundingKind?:"current-estimate";fundingHistory?:{ts:number;value:number}[];openInterestHistory?:{ts:number;value:number}[]};
   liquidity:TerminalToolBase & {bids?:{price:number;size:number}[];asks?:{price:number;size:number}[];sequence?:number;note?:string};
 };
 export type TerminalPriceObservation = {

@@ -1,6 +1,6 @@
 import { candleCloseTime, GlobalAssessmentSchema, type GlobalAssessment, type GlobalCandle, type GlobalReport, type GlobalScenario } from "@pulse/schemas";
 import type { SpotMarketContext } from "@pulse/market";
-import { globalArtifactReference, globalContextRelation, globalFrameReference,globalSetupAdmission } from "@pulse/domain";
+import { globalArtifactReference, globalContextRelation, globalContextRequired, globalFrameReference,globalSetupAdmission } from "@pulse/domain";
 import { completedGlobalCandles, globalFrameEvidence, globalSma, globalWilderIndicators } from "./globalReport.js";
 import { advanceGlobalScenario, applyGlobalScenario } from "./globalScenarioLifecycle.js";
 import { globalEntryOpposition } from "./globalRouteObstacles.js";
@@ -54,7 +54,7 @@ export function assessGlobalScenarioReport(saved: GlobalReport, market: SpotMark
     report.hierarchy = [...(saved.hierarchy ?? []).filter(f => f.timeframe !== expectedContext), frame];
   } else report.context = { ...saved.context, status: "unavailable", agreement: "unknown" };
   const relation = globalContextRelation(report, definition.side);
-  if (relation === "unavailable" || relation === "opposing") blockers.push("context");
+  if(globalContextRequired(report)&&(relation==="unavailable"||relation==="opposing"))blockers.push("context");
   const opposing = globalEntryOpposition(report, definition.side, { lower: definition.entryZone[0], upper: definition.entryZone[1] });
   if (opposing.length) blockers.push("opposing_zone_overlap");
   const quote = market.ticker.last, quoteAt = Number(market.ticker.ts);

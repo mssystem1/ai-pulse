@@ -50,6 +50,11 @@ export function globalSetupRationale(report:GlobalReport,current:number|null):st
   const sign=d.side==="long"?1:-1,risk=Math.abs(d.entry-d.stop),rr=sign*(globalTargetReference(report,0)!-d.entry)/risk,barrier=d.barriers[0];
   const staged=d.entryReaction&&d.priceZones?.payoffPolicy==="staged-weighted-v1"?globalSetupAdmission(report):null;
   const allocations=d.executionPolicy?.targetAllocations;
+  d.targets.forEach((target,i)=>{
+    if(!target.waveProjection)return;
+    const method=target.waveProjection.method==="range-height"?(zh?"整理区间高度投影":"consolidation-height projection"):(zh?"等幅测量走势":"equal-leg measured move");
+    lines.push(zh?`TP${i+1} ${price(target.price)} 来自 ${tf} ${method}。`:`TP${i+1} at ${price(target.price)} uses the ${tf} ${method}.`);
+  });
   const payoff=globalPriceZonePayoff(report);
   const opposingZones=globalOpposingEntryZones(report);
   for(const zone of opposingZones)lines.push(zh?`入场区与主周期 ${tf} ${d.side==="long"?"阻力":"支撑"}区 ${globalPriceBandText(report,zone)} 重叠。入场前须${d.side==="long"?"完整收复该阻力区并回测守住":"完整跌破该支撑区并回测受阻"}；重叠未解决时，最不利入场至最近障碍为 0.00R。`:`Entry overlaps the primary ${tf} ${d.side==="long"?"resistance":"support"} zone ${globalPriceBandText(report,zone)}. A completed ${d.side==="long"?"reclaim and held retest of that resistance zone":"break and rejected retest of that support zone"} is required before entry; while the overlap remains, the least favorable fill offers 0.00R to the nearest obstacle.`);

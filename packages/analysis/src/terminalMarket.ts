@@ -88,7 +88,9 @@ export function terminalToolsFromParticipation(p:TerminalParticipation,input:{ti
   }else tools.perpetualFlow={...unavailable("perpetual-flow","Perpetual buy/sell flow","Perpetual executed-trade source unavailable; spot volume is not substituted."),points:[],marketType:"perpetual"};
   // Public exchange clocks can lead retrieval slightly. Match the shared quote
   // policy's five-second skew allowance; preserve the actual source clocks.
-  const d=p.derivatives;if(d.knownAt>0&&d.knownAt<=asOf+5000&&(d.openInterest!==undefined||d.fundingRate!==undefined||d.markPrice!==undefined))tools.derivatives={id:"derivatives",label:"Open interest & funding",source:"okx-public-perpetual",instrumentId:d.instId,status:asOf-d.knownAt>120000?"stale":"available",units:"OI contracts / OI USD / funding rate",...d,fundingKind:"current-estimate"};
+  const d=p.derivatives,historyAt=Math.max(d.fundingHistory?.at(-1)?.ts??0,d.openInterestHistory?.at(-1)?.ts??0);
+  const current=d.knownAt>0&&d.knownAt<=asOf+5000&&(d.openInterest!==undefined||d.fundingRate!==undefined||d.markPrice!==undefined);
+  if(current||historyAt>0&&historyAt<=asOf)tools.derivatives={id:"derivatives",label:"Open interest & funding",source:"okx-public-perpetual",instrumentId:d.instId,status:current?(asOf-d.knownAt>120000?"stale":"available"):"partial",units:"OI contracts / OI USD / funding rate",...d,knownAt:current?d.knownAt:historyAt,fundingKind:"current-estimate"};
   const b=p.liquidity;if(b.knownAt>0&&b.knownAt<=asOf+5000&&b.bids&&b.asks)tools.liquidity={id:"liquidity",label:"Liquidity",source:"okx-public-spot-books",status:asOf-b.knownAt>15000?"stale":"partial",units:"base",...b,note:"Current resting-depth snapshot. Persistence, consumed liquidity and a historical heatmap require retained sequenced updates."};
   return tools;
 }

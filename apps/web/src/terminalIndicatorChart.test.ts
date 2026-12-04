@@ -158,7 +158,7 @@ test("the two close-offset ATR outputs can be restored independently of the ATR 
   data.now=25_000;
   const points=terminalChartIndicators(manifest,evaluateIndicator(manifest,data),"BTC-USDT","spot");
   const [atr,upper,lower]=points;
-  assert.deepEqual(points.map(study=>terminalIndicatorVisible(study,{})),[true,true,true]);
+  assert.deepEqual(points.map(study=>terminalIndicatorVisible(study,{})),[true,false,false]);
   assert.equal(upper.title,"Volatility upper");
   assert.equal(atr.pane,"indicator");
   assert.equal(upper.pane,"price");
@@ -170,7 +170,7 @@ test("the two close-offset ATR outputs can be restored independently of the ATR 
   assert.equal(terminalIndicatorVisible(lower,chosen),false);
   assert.equal(terminalIndicatorVisible(atr,chosen),false);
   const overlayOnly=graphManifest(template.script.split("\n").filter(line=>!line.startsWith('plot(volatility,')).join("\n"));
-  assert.ok(terminalChartIndicators(overlayOnly,evaluateIndicator(overlayOnly,data),"BTC-USDT","spot").every(plot=>terminalIndicatorVisible(plot,{})));
+  assert.ok(terminalChartIndicators(overlayOnly,evaluateIndicator(overlayOnly,data),"BTC-USDT","spot").every(plot=>!terminalIndicatorVisible(plot,{})));
 });
 
 test("a missing completed primary candle inserts a gap in an applied price line",()=>{
