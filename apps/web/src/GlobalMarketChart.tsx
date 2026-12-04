@@ -15,7 +15,7 @@ import {TerminalSetupEntryNotice} from "./TerminalSetupEntryNotice";
 import {TerminalExecutionStudies} from "./TerminalExecutionStudies";
 import {TerminalIndicatorPreview} from "./TerminalIndicatorPreview";
 import {GlobalChartClock} from "./GlobalChartClock";
-import {GLOBAL_CHART_QUOTE_MAX_AGE_MS,globalVisibleTimeCandleExtrema,globalLogicalSetupWindow,resolveGlobalChartQuote,type GlobalChartCurrentQuote,type GlobalChartQuote} from "./globalChartQuote";
+import {globalVisibleTimeCandleExtrema,globalLogicalSetupWindow,resolveGlobalChartQuote,type GlobalChartCurrentQuote,type GlobalChartQuote} from "./globalChartQuote";
 import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,globalDefaultChartLayers,globalStructureChartLayers,globalSetupStudySeries,globalSetupStudyReadings,globalStructuralScaleValues,globalStructuralWindow,globalChannelAvailability,globalFibonacciDescription,globalFrameReference,globalVwapContextLine} from "@pulse/domain";
 
 const terminalPriceForIndicator=(value:number)=>value.toLocaleString(undefined,{maximumFractionDigits:4});
@@ -113,6 +113,8 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   const quoteNow=quoteAnchor.current?quoteAnchor.current.serverNow+Math.max(0,quoteClock-quoteAnchor.current.monotonic):Date.now();
   const quote=resolveGlobalChartQuote(report,currentQuote,quoteNow),quoteState=useRef<GlobalChartQuote|null>(quote);
   quoteState.current=quote;
+  const waveQuote=quote?.kind==="current"?quote.price:undefined,waveQuoteState=useRef(waveQuote);
+  waveQuoteState.current=waveQuote;
   const forming=globalLiveCandle(report,currentCandle,currentQuote,quoteNow),formingState=useRef(forming);formingState.current=forming;
   const updateForming=useRef<(value:GlobalLiveCandle["candle"]|null)=>void>(()=>{});
   const [candleDetail,setCandleDetail]=useState<{ts:number;open:number;high:number;low:number;close:number;volume:number;live:boolean}|null>(null);
@@ -121,7 +123,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   useEffect(()=>{if(terminalIndicators.length)setInspect(true);else setMicroMode(false);},[indicatorIdentity,terminalIndicators.length]);
   const selection=useRef(selectedPathId);selection.current=selectedPathId;
   const fibAnchors = globalFibonacciAnchors(report);
-  const overview=useMemo(()=>{const svg=globalReportChartSvg(report,{layers,selectedPathId,structure:chartView==="structure",fullHistory:chartView==="history",fitFibonacci:chartView==="fibonacci",quoteMarker:quote??undefined}),height=pro?709:530;return themeGlobalChartSvg(svg?.replace(/height="\d+" viewBox="0 0 1300 \d+"/,`height="${height}" viewBox="0 65 1300 ${height}"`)??"",appearance);},[report,layers,selectedPathId,pro,chartView,appearance,quote?.price,quote?.ts,quote?.kind]);
+  const overview=useMemo(()=>{const svg=globalReportChartSvg(report,{layers,selectedPathId,structure:chartView==="structure",fullHistory:chartView==="history",fitFibonacci:chartView==="fibonacci",quoteMarker:quote??undefined,waveQuote}),height=pro?709:530;return themeGlobalChartSvg(svg?.replace(/height="\d+" viewBox="0 0 1300 \d+"/,`height="${height}" viewBox="0 65 1300 ${height}"`)??"",appearance);},[report,layers,selectedPathId,pro,chartView,appearance,quote?.price,quote?.ts,quote?.kind,waveQuote]);
   useEffect(() => {
     const report=chartReport;
     if (!ref.current || report.candles.length < 2) return;
@@ -139,7 +141,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       if(extrema){if(!info)info={priceRange:{...extrema}};else if(info.priceRange){info.priceRange.minValue=Math.min(info.priceRange.minValue,extrema.minValue);info.priceRange.maxValue=Math.max(info.priceRange.maxValue,extrema.maxValue);}}
       const first=visible&&typeof visible.from==="number"?report.candles.find(c=>c.ts>=Number(visible.from)*1000):report.candles[Math.max(0,report.candles.length-globalSetupWindow(report))];
       const visibleThrough=visible&&typeof visible.to==="number"?visible.to*1000:Infinity;
-      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current,visibleThrough):[];
+      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current,visibleThrough,waveQuoteState.current):[];
       const latestX=chart.timeScale().timeToCoordinate(lastTime),plotWidth=chart.timeScale().width(),latestStamp=stamp(formingState.current?.ts??report.candles.at(-1)!.ts),latestVisible=visible&&typeof visible.from==="number"&&typeof visible.to==="number"&&visible.from<=latestStamp&&visible.to>=latestStamp;
       // A manual price scale is retained by the library. During autoscale the
       // quote joins the visible latest candles, never replacing their wicks.
@@ -329,14 +331,14 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
         ref.current.dataset.priceFrom=String(priceRange?.from??"");ref.current.dataset.priceTo=String(priceRange?.to??"");ref.current.dataset.priceAutoscale=String(scale.options().autoScale);
       }
       const historyEnd = chart.timeScale().timeToCoordinate(stamp(formingState.current?.ts??last.ts)), first = chart.timeScale().timeToCoordinate(stamp(data[0].ts));
-      const signature = [width, height, historyEnd, first, candles.priceToCoordinate(last.close), candles.priceToCoordinate(data[0].low),selection.current,quoteState.current?.price??"",JSON.stringify(layerState.current)].join("/");
+      const signature = [width, height, historyEnd, first, candles.priceToCoordinate(last.close), candles.priceToCoordinate(data[0].low),selection.current,quoteState.current?.price??"",quoteState.current?.kind,JSON.stringify(layerState.current)].join("/");
       if(signature!==prior&&width>0){prior=signature;
         const plotWidth=chart.timeScale().width(),right=plotWidth-145;
         // A projection cannot be placed beyond the viewport when the user pans
         // into older history. Keep the native candles usable at every zoom.
         const canShowMap=!report.terminalSetup?.rejection&&historyEnd!==null&&historyEnd>=8&&historyEnd+70<right;
         const quoteY=quoteState.current?candles.priceToCoordinate(quoteState.current.price):null;
-        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,waveQuote:quoteState.current?.kind==="current"?quoteState.current.price:undefined,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
+        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,waveQuote:waveQuoteState.current,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
       }
       frame = requestAnimationFrame(render);
     }; frame = requestAnimationFrame(render);
@@ -369,7 +371,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     {terminal&&<TerminalChartStudies report={report} layers={layers} studies={appliedIndicators} visibility={outputVisibility} onLayers={setLayers}
       onToggle={study=>setOutputVisibility(current=>({...current,[study.id]:!terminalIndicatorVisible(study,current)}))}
       onReset={()=>{setLayers(globalDefaultChartLayers(report));setOutputVisibility({});setChartView("setup");}}/>}
-    {terminal&&layers.waves&&<TerminalWaveOutlook report={report} quote={quote&&quoteNow-quote.ts<=GLOBAL_CHART_QUOTE_MAX_AGE_MS?quote.price:undefined} onFit={()=>{setInspect(true);requestAnimationFrame(()=>{fitWave.current();ref.current?.scrollIntoView({block:"start"});});}}/>}
+    {terminal&&layers.waves&&<TerminalWaveOutlook report={report} quote={waveQuote} onFit={()=>{setInspect(true);requestAnimationFrame(()=>{fitWave.current();ref.current?.scrollIntoView({block:"start"});});}}/>}
     {!terminal && pro && <><button onClick={()=>{setLayers(globalDefaultChartLayers(report));setChartView("setup");}}>{report.lang==="zh"?"入场视图":"Setup view"}</button><div className="global-chart-presets" role="group" aria-label={report.lang==="zh"?"图表视图":"Chart views"}><button aria-pressed={layers.studyScale==="context"} onClick={()=>setLayers(current=>({...current,studyScale:current.studyScale==="context"?"setup":"context"}))}>{report.lang==="zh"?"价值背景":"Value context"}</button><button onClick={()=>setLayers(globalDefaultChartLayers(report))}>{report.lang==="zh"?"恢复默认指标":"Reset studies"}</button><span>{report.lang==="zh"?"视图切换已保存的研究，保留平移和缩放。“恢复默认指标”只恢复指标选择。":"Views select saved studies while keeping your pan and zoom. Reset studies restores indicator choices."}</span></div><details className="global-study-options" open><summary>{report.lang==="zh"?"指标设置":"Indicator settings"}</summary><p className="global-control-hint">{report.lang==="zh"?"点按指标显示或隐藏；高亮表示已启用，灰色表示本报告不可用。开关只改变显示，已保存的 Entry、SL 和 TP 不变。":"Tap a study to show or hide it. Highlighted means enabled; dimmed means unavailable in this report. These controls change the display, keeping the saved Entry, SL and TP."}</p><div className="global-layer-controls">{controls.map(([key,label])=><button key={key} data-study-key={key} aria-pressed={Boolean(layers[key])} title={key==="channel"?globalChannelAvailability(report,"broad").reason:key==="localChannel"?globalChannelAvailability(report,"local").reason:undefined} disabled={key==="fibonacci"&&!fibAnchors||key==="ema"&&!report.indicators.ema?.some(e=>e.points.length)||key==="vwapBands"&&!report.indicators.vwap?.bands?.length||key==="range"&&!report.range&&!report.horizonContext?.zones.length&&!report.horizonContext?.ranges.length||key==="vwap"&&!report.indicators.vwap||key==="channel"&&!globalChannelAvailability(report,"broad").available||key==="localChannel"&&!globalChannelAvailability(report,"local").available||key==="channelMid"&&!report.indicators.channels?.length} onClick={()=>setLayers(current=>({...current,[key]:!current[key],...(key==="allSmas"?{sma:!current.allSmas}:{}),...(key==="vwapBands"&&!current.vwapBands?{vwap:true}:{})}))}>{label}</button>)}</div></details></>}
     <details className="global-chart-controls-help"><summary>{report.lang==="zh"?"视图控件说明":"View controls explained"}</summary><dl>
       {pro&&<><dt>{report.lang==="zh"?"入场视图":"Setup view"}</dt><dd>{report.lang==="zh"?"恢复本报告默认的趋势、价值与区间研究，选择入场导出视图，并保留实时图表的缩放。":"Restore the report’s default trend, value and range studies and choose the setup export view, keeping the live chart’s zoom."}</dd>

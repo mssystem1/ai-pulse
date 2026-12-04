@@ -100,6 +100,17 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
     assert.equal(wave.cutoff,primaryClose);
     assert.deepEqual(globalWaveOutlook(changed),wave,"Later evidence on smaller frames cannot reprice wave references");
     assert.ok(wave.paths.every(path=>path.objectives.every(ref=>path.direction==="up"?ref.price>path.trigger.price:ref.price<path.trigger.price)));
+    if(timeframe==="1Wutc"){
+      const liveQuote=51_828.8,live=globalWaveOutlook(report,liveQuote)!;
+      const prior=wave.paths.find(path=>path.direction==="down")!,down=live.paths.find(path=>path.direction==="down")!;
+      assert.equal(live.cutoff,wave.cutoff);
+      assert.deepEqual(down.trigger,prior.trigger);
+      assert.equal(down.crossedByQuote,true);
+      assert.equal(down.brokenAtClose,false);
+      assert.deepEqual(down.passedObjectives.map(ref=>ref.price),[57_809.4,56_555,53_269]);
+      assert.deepEqual(down.objectives.map(ref=>ref.price),[48_934.8,41_241.7,39_566.8]);
+      assert.match(globalReportChartSvg(report,{layers:{waves:true},waveQuote:liveQuote})!,/data-wave-projection="down" data-wave-gate="60000" data-wave-targets="48934.8,41241.7,39566.8"/);
+    }
     assert.equal(report.strategy?.entryTimeframe,timeframe);
     assert.equal(changed.currentMarket?.quote?.price,fixture.quote*1.15);
     assert.deepEqual(changed.terminalSetup,report.terminalSetup);

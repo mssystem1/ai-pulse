@@ -73,7 +73,7 @@ export function advanceGlobalScenario(
     if (expireBefore(at) || terminal(state.state)) break;
     const priceEvents = group.filter(e => postPublication(e, state));
     const stopped = priceEvents.find(e => e.kind === "stop_touch");
-    const targetEvents = priceEvents.filter(e => e.kind === "target_touch" && definition.targets.some(t => t.id === e.targetId));
+    const targetEvents = priceEvents.filter(e => e.kind === "target_touch" && definition.targets.some(t => t.id === e.targetId) && !state.exits.some(exit => exit.targetId === e.targetId));
     const entry = priceEvents.find(e => e.kind === "entry_touch");
     const hadEntry = state.state === "entry_observed";
     // Candle OHLC cannot establish entry/stop/target order within one bar.

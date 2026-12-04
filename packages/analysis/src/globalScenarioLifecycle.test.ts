@@ -165,9 +165,14 @@ describe("persistent research scenario lifecycle", () => {
     const partial = advanceGlobalScenario(d, entered, [event("target_touch", 15, "tp1")], BORN + 15 * MIN);
     assert.equal(partial.state, "entry_observed"); assert.equal(partial.remainingFraction, .5);
     assert.equal(partial.definition.hardStop, 95);
-    const stopped = advanceGlobalScenario(d, partial, [event("stop_touch", 20)], BORN + 20 * MIN);
+    const stopped = advanceGlobalScenario(d, partial, [event("stop_touch", 20),event("target_touch", 20, "tp1")], BORN + 20 * MIN);
     assert.equal(stopped.outcome?.kind, "stop_observed"); assert.equal(stopped.exits.length, 1); assert.equal(stopped.remainingFraction, 0);
     assert.equal(GlobalScenarioSchema.safeParse(stopped).success, true);
+    const laterTarget=advanceGlobalScenario(d, stopped, [event("target_touch", 25, "tp2")], BORN + 25 * MIN);
+    assert.deepEqual(laterTarget.outcome,stopped.outcome);
+    assert.deepEqual(laterTarget.exits,stopped.exits);
+    const uncertain=advanceGlobalScenario(d, partial, [event("stop_touch", 20),event("target_touch", 20, "tp2")], BORN + 20 * MIN);
+    assert.equal(uncertain.outcome?.kind,"ambiguous_bar");
   });
   it("deduplicates partial exits and respects long/short symmetry", () => {
     for (const side of ["long", "short"] as const) {

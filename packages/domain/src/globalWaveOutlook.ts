@@ -3,7 +3,7 @@ import {candleCloseTime,type GlobalAnchor,type GlobalReport} from "@pulse/schema
 type Direction = "up" | "down";
 type ProjectionBasis="wave-extension"|"range-height"|"equal-legs";
 type Reference = {price:number;ts:number;basis:"confirmed-swing"|"observed-extreme"|ProjectionBasis;measure?:{anchors:readonly GlobalAnchor[];knownAt:number;breakoutTs?:number}};
-type WavePath = {direction:Direction;trigger:Reference;objectives:Reference[];brokenAtClose:boolean};
+type WavePath = {direction:Direction;trigger:Reference;objectives:Reference[];passedObjectives:Reference[];brokenAtClose:boolean;crossedByQuote:boolean};
 type Candle=GlobalReport["candles"][number];
 
 function candleParticipation(window:readonly Candle[],frame:string){
@@ -50,9 +50,9 @@ function equalLegs(pivots:GlobalAnchor[],candles:Candle[],side:Direction,frame:s
   }
 }
 
-/** Prices for the next test, derived from the selected frame's own completed
- * history. These chart references are independent of the priced setup. */
-export function globalWaveOutlook(report:GlobalReport){
+/** The optional quote selects which completed-candle references are still
+ * ahead on the chart. Trigger confirmation and plan pricing use closed bars. */
+export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
   const frame=report.snapshot.timeframe,asOf=Date.parse(report.snapshot.observedAt);
   const candles=report.candles.filter(c=>c.confirmed&&(candleCloseTime(c.ts,frame)??Infinity)<=asOf);
   const last=candles.at(-1),previous=candles.at(-2);
@@ -73,6 +73,7 @@ export function globalWaveOutlook(report:GlobalReport){
   const pivot=(a:GlobalAnchor):Reference=>({price:a.price,ts:a.ts,basis:"confirmed-swing"});
   const invalidation=countValid?(recovered&&c&&sign*(last.close-c.price)>0?pivot(c):pivot(origin!)):undefined;
   const participation=candleParticipation(candles.slice(-21),frame);
+  const quote=liveQuote!==undefined&&Number.isFinite(liveQuote)&&liveQuote>0?liveQuote:undefined;
   const paths:WavePath[]=[];
 
   for(const side of ["up","down"] as const){
@@ -94,8 +95,11 @@ export function globalWaveOutlook(report:GlobalReport){
       .flatMap(ref=>ref&&Number.isFinite(ref.price)&&ref.price>0?[{...ref,price:Number(ref.price.toFixed(report.snapshot.pricePrecision))}]:[])
       .filter(ref=>after(ref.price,trigger.price)&&after(ref.price,last.close))
       .sort((a,b)=>move*(a.price-b.price));
-    const objectives=candidates.filter((ref,i)=>i===0||ref.price!==candidates[i-1].price).slice(0,3);
-    paths.push({direction:side,trigger,objectives,brokenAtClose:crossed});
+    const distinct=candidates.filter((ref,i)=>i===0||ref.price!==candidates[i-1].price);
+    const isAhead=(ref:Reference)=>quote===undefined||after(ref.price,quote);
+    const objectives=distinct.filter(isAhead).slice(0,3);
+    const passedObjectives=distinct.filter(ref=>!isAhead(ref)).slice(-3);
+    paths.push({direction:side,trigger,objectives,passedObjectives,brokenAtClose:crossed,crossedByQuote:quote!==undefined&&after(quote,trigger.price)});
   }
   if(countValid&&direction==="down")paths.reverse();
   return {phase,cutoff,close:last.close,anchors:countValid?anchors:[],paths,invalidation,...participation};

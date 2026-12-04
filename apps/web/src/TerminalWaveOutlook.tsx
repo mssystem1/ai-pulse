@@ -2,7 +2,7 @@ import {useMemo} from "react";
 import {globalFrameReference,globalPrice,globalWaveOutlook,type GlobalReport} from "@pulse/domain";
 
 export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;quote?:number;onFit:()=>void}){
-  const outlook=useMemo(()=>globalWaveOutlook(report),[report]);
+  const outlook=useMemo(()=>globalWaveOutlook(report,quote),[report,quote]);
   if(!outlook)return null;
   const tr=(en:string,zh:string)=>report.lang==="zh"?zh:en;
   const frame=globalFrameReference(report.snapshot.timeframe);
@@ -28,16 +28,19 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
       {outlook.paths.map(path=>{
         const up=path.direction==="up",trigger=price(path.trigger.price);
         const condition=path.brokenAtClose?tr(`${frame} closed ${up?"above":"below"} ${trigger}`,`${frame} 已收于 ${trigger} ${up?"上方":"下方"}`):tr(`If ${frame} closes ${up?"above":"below"} ${trigger}`,`若 ${frame} 收于 ${trigger} ${up?"上方":"下方"}`);
+        const reference=(objective:typeof path.objectives[number],passed:boolean)=>{
+          const source=objective.measure?.anchors.map(a=>price(a.price)).join(" → ")??new Date(objective.ts).toISOString().slice(0,10);
+          return <li key={objective.price} data-wave-objective={objective.price} data-wave-past-quote={passed}>
+            <strong>{price(objective.price)}</strong> <small>{labels[objective.basis]} · {source}</small>
+          </li>;
+        };
         return <div key={path.direction} data-wave-path={path.direction} data-wave-trigger={path.trigger.price}>
           <b>{up?tr("Upside","向上"):tr("Downside","向下")}</b><span>{condition}</span>
-          {path.objectives.length>0?<ol className="terminal-wave-objectives">{path.objectives.map(objective=>{
-            const passed=quote!==undefined&&(up?quote>=objective.price:quote<=objective.price);
-            const anchors=objective.measure?.anchors.map(a=>price(a.price)).join(" → ");
-            return <li key={objective.price} data-wave-objective={objective.price} data-wave-past-quote={passed}>
-              <strong>{price(objective.price)}</strong> <small>{labels[objective.basis]}{anchors?` · ${anchors}`:""}</small>
-              {passed&&<small> · {tr("Already passed by the latest quote","最新报价已达到或越过此价位")}</small>}
-            </li>;
-          })}</ol>:<small>{tr("No farther reference supported by the completed candles.","已收盘 K 线未提供更远的参考位。")}</small>}
+          {path.crossedByQuote&&!path.brokenAtClose&&<small>{tr(`The live quote crossed the trigger. The last completed ${frame} close was ${price(outlook.close)}.`,`实时报价已越过触发位，最近一根已收盘 ${frame} 收于 ${price(outlook.close)}。`)}</small>}
+          {path.objectives.length>0?<ol className="terminal-wave-objectives">{path.objectives.map(objective=>reference(objective,false))}</ol>:<small>{tr("No farther reference supported by the completed candles.","已收盘 K 线未提供更远的参考位。")}</small>}
+          {path.passedObjectives.length>0&&<details><summary>{tr("Earlier references passed by the latest quote","最新报价已越过的参考位")}</summary>
+            <ul className="terminal-wave-objectives">{path.passedObjectives.map(objective=>reference(objective,true))}</ul>
+          </details>}
         </div>;
       })}
     </div>

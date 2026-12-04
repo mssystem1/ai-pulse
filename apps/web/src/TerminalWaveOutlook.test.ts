@@ -17,7 +17,8 @@ test("a weekly wave reference already passed by the latest quote retains its com
   const passed=render(145);
   assert.match(passed,/data-wave-objective="140" data-wave-past-quote="true"/);
   assert.match(passed,/If 1W \(UTC\) closes above 120/);
-  assert.match(passed,/Already passed by the latest quote/);
+  assert.match(passed,/Earlier references passed by the latest quote/);
+  assert.match(passed,/The live quote crossed the trigger\. The last completed 1W \(UTC\) close was 100/);
 });
 
 test("restored chart defaults show the volume and RSI controls as enabled",()=>{

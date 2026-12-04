@@ -70,7 +70,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   if(legend)svg+=text(left+8,top+15,legend,"#a8b4c6",10);
   if (options.showScenarios !== false&&!report.terminalSetup?.rejection) svg += `<rect x="${historyEnd+1}" y="${top}" width="${Math.max(0,right-historyEnd)}" height="${bottom-top}" fill="#142034" fill-opacity=".36"/>`+line(historyEnd, top, historyEnd, bottom, "#536175", 1, "4 5")+text(historyEnd+15,top-9,report.decisionVersion==="decision-v5"?report.lang==="zh"?"交易计划 · Entry / SL / TP":"TRADE PLAN · ENTRY / SL / TP":report.lang==="zh"?"有条件走势 · 时间仅为示意":"CONDITIONAL MOVES · TIMING SCHEMATIC","#99abc4",9);
   const showWaves=options.layers?.waves!==false;
-  const outlook=showWaves&&report.terminalSetup?globalWaveOutlook(report):null;
+  const outlook=showWaves&&report.terminalSetup?globalWaveOutlook(report,options.waveQuote):null;
   if (showWaves&&!report.terminalSetup&&report.waveCount.status === "unclear") svg += text(left + 8, top + (legend?36:19), globalLabel("unclear", report.lang), "#acb8cb", 12);
   if(pro&&options.layers?.range&&report.horizonContext)svg+=globalHorizonContextAnnotations(report,g);
   if(pro&&options.layers?.volumeProfile)svg+=globalOrderFlowAnnotations(report,g);
@@ -160,7 +160,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     if(latest!==null&&latest>=left&&latest<=historyEnd&&room>=95&&visible(startY)){
       const forecast=outlook.paths.map(path=>{
         const up=path.direction==="up",gate=g.y(path.trigger.price);
-        const pending=path.objectives.filter(ref=>options.waveQuote===undefined||(up?ref.price>options.waveQuote:ref.price<options.waveQuote));
+        const pending=path.objectives;
         return {path,up,gate,pending};
       }).filter(({path,gate,pending})=>pending.length&&(path.brokenAtClose||visible(gate)));
       if(forecast.length){
@@ -310,7 +310,7 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
   const refs = globalSetupMap(report).view.levelIds.flatMap(id => { const p = report.levels.find(l => l.id === id)?.price; return p === undefined ? [] : [p]; });
   const plan=globalTradePlan(report),visiblePoints=(points:Array<{ts:number;value:number}>)=>points.filter(p=>p.ts>=start&&p.ts<=end);
   const shownQuote=options.showQuoteMarker===false?null:options.quoteMarker??report.currentMarket?.quote;
-  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers),...globalTradeCards(report).flatMap(c=>[...(c.plan.referenceEntry??[]),...(c.plan.referenceStop===null?[]:[c.plan.referenceStop]),...c.targets.map(t=>t.price),...(report.discretionaryPlan?.priceZones?.targets.flatMap(z=>[z.lower,z.upper])??[])]), ...((decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...((decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
+  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers,end,options.waveQuote),...globalTradeCards(report).flatMap(c=>[...(c.plan.referenceEntry??[]),...(c.plan.referenceStop===null?[]:[c.plan.referenceStop]),...c.targets.map(t=>t.price),...(report.discretionaryPlan?.priceZones?.targets.flatMap(z=>[z.lower,z.upper])??[])]), ...((decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...((decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
   const low = Math.min(...values), high = Math.max(...values), margin = Math.max(high - low, high * .01) * .1, min = Math.max(0, low - margin), max = high + margin;
   const y = (p: number) => top + (max - p) / (max - min) * (priceBottom - top), x = (ts: number) => left + (ts - start) / Math.max(1, end - start) * (historyEnd - left);
   const g = { x, y, left, right, top, bottom: priceBottom, historyEnd };
