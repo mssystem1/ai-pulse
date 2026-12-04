@@ -4,6 +4,7 @@ import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {globalDesignFixture} from "../../../packages/domain/dist/globalReport.fixtures.js";
 import {TerminalWaveOutlook} from "./TerminalWaveOutlook";
+import {TerminalChartStudies} from "./TerminalChartStudies";
 
 test("a weekly wave reference already passed by the latest quote retains its completed-close condition",()=>{
   const report=globalDesignFixture("pro"),start=Date.UTC(2025,0,6),week=604_800_000;
@@ -17,4 +18,13 @@ test("a weekly wave reference already passed by the latest quote retains its com
   assert.match(passed,/data-wave-trigger="120" data-wave-objective="140" data-wave-past-quote="true"/);
   assert.match(passed,/If 1W \(UTC\) closes above 120/);
   assert.match(passed,/The latest quote is already at or beyond this level\./);
+});
+
+test("restored chart defaults show the volume and RSI controls as enabled",()=>{
+  const report=globalDesignFixture("pro");
+  const render=(layers:{volume?:boolean;rsi?:boolean})=>renderToStaticMarkup(createElement(TerminalChartStudies,{report,layers,studies:[],visibility:{},onLayers:()=>{},onToggle:()=>{},onReset:()=>{}}));
+  for(const study of ["volume","rsi"]){
+    assert.match(render({}),new RegExp(`data-study-key="${study}" aria-pressed="true"`));
+    assert.match(render({volume:false,rsi:false}),new RegExp(`data-study-key="${study}" aria-pressed="false"`));
+  }
 });

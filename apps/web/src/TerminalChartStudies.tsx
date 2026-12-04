@@ -15,8 +15,10 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
   const broad=globalChannelAvailability(report,"broad"),recent=globalChannelAvailability(report,"local");
   const hasChannel=Boolean(layers.channel&&broad.available||layers.localChannel&&recent.available);
   const available=(left:readonly {points:readonly unknown[]}[]|undefined)=>Boolean(left?.some(item=>item.points.length));
+  const isEnabled=(value:GlobalChartLayers,key:keyof GlobalChartLayers)=>
+    key==="studyScale"?value.studyScale==="context":key==="volume"||key==="rsi"?value[key]!==false:Boolean(value[key]);
   const change=(key:keyof GlobalChartLayers)=>onLayers(live=>{
-    const enabled=!live[key];
+    const enabled=!isEnabled(live,key);
     switch(key){
       case "channel": return {...live,channel:enabled,localChannel:false};
       case "localChannel": return {...live,localChannel:enabled,channel:false};
@@ -28,7 +30,7 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
     }
   });
   const toggle=(key:keyof GlobalChartLayers,name:string,hint:string,ready=true)=><button type="button" key={key} data-study-key={key}
-    aria-pressed={ready&&(key==="studyScale"?layers.studyScale==="context":Boolean(layers[key]))} disabled={!ready} onClick={()=>change(key)} title={hint}>{name}</button>;
+    aria-pressed={ready&&isEnabled(layers,key)} disabled={!ready} onClick={()=>change(key)} title={hint}>{name}</button>;
   const visibilityHint=label("Each line can be hidden independently. ATR offsets move with each candle close and visualize volatility.","每条线都可单独隐藏。ATR 偏移线随每根 K 线的收盘价移动，用于观察波动。");
 
   return <section className="terminal-chart-studies" aria-label={label("Chart indicators","图表指标")}>
