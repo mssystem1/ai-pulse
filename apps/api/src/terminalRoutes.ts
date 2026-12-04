@@ -133,6 +133,12 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
       }
     }
     const {report}=snapshot,plan=report.discretionaryPlan;
+    if(report.terminalSetup&&plan?.family==="level_retest"&&plan.targets.some(target=>target.waveProjection)){
+      res.vary("Accept");
+      if(!/;\s*pulse-wave-targets=1\s*(?:[,;]|$)/i.test(accept)){
+        snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the complete exit plan."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
+      }
+    }
     // A tab loaded before the entry-only target contract can still read all
     // candles, studies and context while the web and API releases overlap.
     if(report.terminalSetup&&plan?.entryReaction&&plan.targets.length===1&&plan.targets[0].timeframe!==report.snapshot.timeframe){

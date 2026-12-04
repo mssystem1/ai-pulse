@@ -169,6 +169,13 @@ test("the completed Dec 3 daily breakdown projects 45,668 and 38,534 from actual
     [38_534,"equal-legs",[81_200,55_134,64_600]],
   ]);
   assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-projection="down" data-wave-gate="50847" data-wave-targets="45668,38534"/);
+  const dailyPlan=report.discretionaryPlan!;
+  assert.equal(dailyPlan.entryReaction?.kind,"completed_break");
+  assert.equal(dailyPlan.entry,55_134);
+  assert.ok(Math.abs(dailyPlan.stop-56_731.2407257)<1e-6);
+  assert.deepEqual(dailyPlan.targets.map(t=>t.price),[50_847,45_668,38_534]);
+  assert.deepEqual(dailyPlan.executionPolicy?.targetAllocations,[.5,.3,.2]);
+  assert.doesNotThrow(()=>GlobalReportSchema.parse(report));
   const prior=structuredClone(report);
   prior.snapshot.observedAt=new Date(breakdown[0]).toISOString();
   assert.ok(globalWaveOutlook(prior)!.paths.every(path=>path.objectives.every(ref=>ref.basis!=="range-height")));

@@ -169,7 +169,8 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     }
   }
   if(!targets.length)return;
-  if(report.terminalSetup?.primaryCloseAt!==undefined&&family==="breakout_retest"&&targets[0].basis!=="measured_projection"&&targets.length<3){
+  const brokenRetest=family==="level_retest"&&entryReaction?.kind==="completed_break"?entryReaction.level:undefined;
+  if(report.terminalSetup?.primaryCloseAt!==undefined&&(family==="breakout_retest"||brokenRetest)&&targets[0].basis!=="measured_projection"&&targets.length<3){
     // A completed continuation can extend the exit ladder. It inherits the
     // existing entry, structural stop and nearer objectives from the setup.
     const outlook=globalWaveOutlook(report),wave=outlook?.paths.find(path=>path.direction===(sign>0?"up":"down"));
@@ -177,6 +178,8 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
       const {measure,price,basis,ts}=projection;
       if(measure?.breakoutTs===undefined||(basis!=="range-height"&&basis!=="equal-legs")||sign*(price-targets.at(-1)!.price)<=tick||!unplayed(price,measure.knownAt))continue;
       if(basis==="equal-legs"&&sign*(primaryLast.close-measure.anchors[1].price)<=0)continue;
+      const boundary=basis==="equal-legs"?measure.anchors[1].price:(sign>0?Math.max:Math.min)(...measure.anchors.map(a=>a.price));
+      if(brokenRetest&&(boundary!==brokenRetest.price||entryReaction!.timeframe!==primaryTimeframe))continue;
       targets.push({price,timeframe:primaryTimeframe,anchorTs:ts,knownAt:measure.knownAt,basis:"measured_projection",waveProjection:{method:basis,anchorIds:measure.anchors.map(a=>a.id)}});
       if(targets.length===3)break;
     }

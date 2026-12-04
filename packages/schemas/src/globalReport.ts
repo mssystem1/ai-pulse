@@ -343,7 +343,10 @@ export const GlobalReportSchema = z.object({
         const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
         const local=entryObjective&&(primaryContact===undefined?Boolean(report.terminalSetup):sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision)?entryObjective:undefined;
         const expected=local?[local,...primary.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
-        const sequenceMatches=version3&&p.targets.length===expected.length&&p.targets.every((t,i)=>t.price===expected[i]?.price&&t.anchorTs===expected[i]?.anchorTs&&t.knownAt===expected[i]?.knownAt&&t.basis===expected[i]?.basis&&t.timeframe===expected[i]?.timeframe);
+        const sequenceMatches=version3&&p.targets.length>=expected.length&&expected.every((t,i)=>{
+          const actual=p.targets[i];
+          return actual.price===t.price&&actual.anchorTs===t.anchorTs&&actual.knownAt===t.knownAt&&actual.basis===t.basis&&actual.timeframe===t.timeframe;
+        })&&p.targets.slice(expected.length).every(t=>Boolean(t.waveProjection));
         const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price:matching;
         if(!local)entryObjective=undefined;
         if(!(version2&&p.targets.length===1||version3&&p.targets.length>=1&&p.targets.length<=3&&sequenceMatches)||!matchingFirst||version2&&report.setupPolicyVersion!=="source-limits-v2"||version3&&!["source-limits-v3","source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??""))ctx.addIssue({code:"custom",message:"Structural source-edge orders retain the first active primary obstacle and up to two nearest nonoverlapping evidenced objectives"});
@@ -358,7 +361,9 @@ export const GlobalReportSchema = z.object({
     if(!retained&&discretionary.targets.some((target,index)=>{
       const projection=target.waveProjection;
       if(!projection)return false;
-      if(index===0||discretionary.family!=="breakout_retest"||target.basis!=="measured_projection"||target.timeframe!==report.snapshot.timeframe)return true;
+      const reaction=discretionary.entryReaction;
+      const brokenRetest=discretionary.family==="level_retest"&&verifiedReaction&&reaction?.kind==="completed_break"&&reaction.timeframe===target.timeframe?reaction.level:undefined;
+      if(index===0||(discretionary.family!=="breakout_retest"&&!brokenRetest)||target.basis!=="measured_projection"||target.timeframe!==report.snapshot.timeframe)return true;
       const anchors=projection.anchorIds.flatMap(id=>report.indicators.pivots.find(p=>p.id===id)??[]);
       const [a,b,c,d]=anchors,tf=target.timeframe;
       if(anchors.length!==projection.anchorIds.length||anchors.some((p,i)=>p.confirmedAt===null||(candleCloseTime(p.confirmedAt,tf)??Infinity)>target.knownAt||i>0&&(p.ts<=anchors[i-1].ts||p.kind===anchors[i-1].kind)))return true;
@@ -366,12 +371,12 @@ export const GlobalReportSchema = z.object({
       const latest=report.candles.at(-1)!;
       if(projection.method==="equal-legs"){
         const leg=b.price-a.price,retrace=(b.price-c.price)/leg;
-        return anchors.length!==3||c.ts!==target.anchorTs||candleCloseTime(c.confirmedAt!,tf)!==target.knownAt||sign*leg<=0||retrace<1/3||retrace>2/3||sign*(latest.close-b.price)<=0||target.price!==priced(c.price+leg);
+        return anchors.length!==3||c.ts!==target.anchorTs||candleCloseTime(c.confirmedAt!,tf)!==target.knownAt||sign*leg<=0||retrace<1/3||retrace>2/3||sign*(latest.close-b.price)<=0||target.price!==priced(c.price+leg)||Boolean(brokenRetest&&brokenRetest.price!==b.price);
       }
       if(anchors.length!==4||a.ts!==target.anchorTs)return true;
       const [low,higher]=a.kind==="low"?[a,c]:[b,d], [high,lower]=a.kind==="high"?[a,c]:[b,d];
       const edge=sign>0?high.price:low.price,bar=report.candles.find(bar=>candleCloseTime(bar.ts,tf)===target.knownAt);
-      return !(low.price<higher.price&&higher.price<lower.price&&lower.price<high.price)||!bar||!bar.confirmed||sign*(bar.close-edge)<=0||sign*(latest.close-edge)<=0||target.price!==priced(edge+sign*(high.price-low.price));
+      return !(low.price<higher.price&&higher.price<lower.price&&lower.price<high.price)||!bar||!bar.confirmed||sign*(bar.close-edge)<=0||sign*(latest.close-edge)<=0||target.price!==priced(edge+sign*(high.price-low.price))||Boolean(brokenRetest&&brokenRetest.price!==edge);
     }))ctx.addIssue({code:"custom",message:"Wave objectives require confirmed primary swings and a completed directional break"});
     if(discretionary.objectiveTimeframe!==report.snapshot.timeframe||!verifiedReaction&&discretionary.stopBasis.timeframe!==report.snapshot.timeframe||discretionary.targets.some((t,i)=>t.timeframe!==report.snapshot.timeframe&&!(verifiedReaction&&i===0&&entryObjective&&t.timeframe===entryObjective.timeframe&&t.price===entryObjective.price&&t.anchorTs===entryObjective.anchorTs&&t.knownAt===entryObjective.knownAt&&t.basis===entryObjective.basis&&discretionary.priceZones?.targets[0]?.lower===t.price&&discretionary.priceZones?.targets[0]?.upper===t.price))||sign*(discretionary.stopBasis.price-discretionary.stop)<=0)ctx.addIssue({code:z.ZodIssueCode.custom,message:"Conditional protection and objectives must retain the primary horizon and protect beyond invalidation"});
     if(discretionary.stopBasis.anchorTs>discretionary.stopBasis.knownAt||discretionary.targets.some(t=>t.anchorTs>t.knownAt)||discretionary.barriers.some(b=>b.anchorTs>b.knownAt||b.knownAt>Date.parse(report.snapshot.observedAt)||b.timeframe!==report.entryStudy?.timeframe&&b.timeframe!==report.snapshot.timeframe&&!report.currentMarket?.frames.some(f=>f.timeframe===b.timeframe)||sign*(b.price-discretionary.entry)<=0||sign*(discretionary.targets[0].price-b.price)<=0))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Conditional levels must retain available source times and intermediate-barrier ordering"});

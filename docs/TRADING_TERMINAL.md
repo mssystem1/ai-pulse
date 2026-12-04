@@ -65,7 +65,7 @@ The setup view shows candles, volume, EMA 12/25, anchored VWAP and its bands, su
 
 Turn on **Wave hypotheses** for dashed conditional routes in the main price chart. Each route shows the selected timeframe's close trigger and up to three price references in order. A reference can come from a confirmed swing, a valid Elliott extension, the height of a broken consolidation, or a measured leg projected from its retracement. The wave panel lists the source prices and flags levels passed by the latest quote. **Show on chart** fits the routes and any counted anchors. Horizontal spacing is illustrative.
 
-The latest completed candle's relative volume, high–low range and close location provide Wyckoff effort-versus-result context. An eligible breakout retest can use a confirmed consolidation or measured leg for TP2 or TP3 after the nearer sourced target. The retest and its structural invalidation determine entry and the stop. A break can qualify on price structure while volume is still developing.
+The latest completed candle's relative volume, high–low range and close location provide Wyckoff effort-versus-result context. A qualifying breakout retest or passive retest of a completed break can use a measured consolidation or leg for TP2 or TP3 after the nearer sourced target. The retest and its structural invalidation determine entry and the stop. A break can qualify on price structure while volume is still developing.
 
 Daily Terminal setups use their own completed daily evidence. Weekly trend is displayed as context. **Perpetual open interest & funding** below the chart shows hourly position size in contracts and realized funding on their source timestamps, with the current estimate labeled separately.
 
