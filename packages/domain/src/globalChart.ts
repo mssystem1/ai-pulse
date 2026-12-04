@@ -11,6 +11,7 @@ import {globalOrderFlowAnnotations,globalOrderFlowLines,globalOrderFlowStudy} fr
 import {globalFrameReference} from "./globalContext.js";
 import {globalCoverageLine} from "./globalCoverage.js";
 import {globalWavePhase} from "./globalSetupSelection.js";
+import {globalWaveOutlook} from "./globalWaveOutlook.js";
 import {globalSetupStudySeries,globalSetupStudyReadings} from "./globalSetupStudies.js";
 import {globalTradeCards} from "./globalTradeDisplay.js";
 import {globalStrategyMixLines} from "./globalStrategyMixLines.js";
@@ -68,8 +69,9 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   const legend=parallels.length?parallels.map(c=>`${report.lang==="zh"?(c.scope==="broad"?"较宽趋势通道":"近期摆动通道"):(c.scope==="broad"?"Wider trend channel":"Recent swing channel")}${c.priceState&&c.priceState!=="inside"?` (${report.lang==="zh"?(c.priceState==="above"?"收于上轨之上":"收于下轨之下"):`close ${c.priceState} the channel`})`:""}`).join(" / ")+(options.layers?.regression?" · Regression 120 ±2σ":""):options.layers?.regression?"Regression channel · 120 bars · ±2σ":"";
   if(legend)svg+=text(left+8,top+15,legend,"#a8b4c6",10);
   if (options.showScenarios !== false&&!report.terminalSetup?.rejection) svg += `<rect x="${historyEnd+1}" y="${top}" width="${Math.max(0,right-historyEnd)}" height="${bottom-top}" fill="#142034" fill-opacity=".36"/>`+line(historyEnd, top, historyEnd, bottom, "#536175", 1, "4 5")+text(historyEnd+15,top-9,report.decisionVersion==="decision-v5"?report.lang==="zh"?"交易计划 · Entry / SL / TP":"TRADE PLAN · ENTRY / SL / TP":report.lang==="zh"?"有条件走势 · 时间仅为示意":"CONDITIONAL MOVES · TIMING SCHEMATIC","#99abc4",9);
-  const showWaves=!report.terminalSetup&&options.layers?.waves!==false;
-  if (showWaves&&report.waveCount.status === "unclear") svg += text(left + 8, top + (legend?36:19), globalLabel("unclear", report.lang), "#acb8cb", 12);
+  const showWaves=options.layers?.waves!==false;
+  const outlook=showWaves&&report.terminalSetup?globalWaveOutlook(report):null;
+  if (showWaves&&!report.terminalSetup&&report.waveCount.status === "unclear") svg += text(left + 8, top + (legend?36:19), globalLabel("unclear", report.lang), "#acb8cb", 12);
   if(pro&&options.layers?.range&&report.horizonContext)svg+=globalHorizonContextAnnotations(report,g);
   if(pro&&options.layers?.volumeProfile)svg+=globalOrderFlowAnnotations(report,g);
   if(pro&&options.layers?.range&&report.range&&!report.horizonContext){
@@ -132,7 +134,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   }
   if (pro && options.layers?.pivots) for (const a of report.indicators.pivots) { const p = point(g, a.ts, a.price); if (a.confirmedAt !== null && p && p.x >= left && p.x <= historyEnd && visible(p.y)) svg += `<circle cx="${p.x}" cy="${p.y}" r="2.5" fill="#83a9bc"/>`; }
   const waveLabels: Array<{ x: number; y: number }> = [];
-  const waveAnchors=showWaves?report.waveCount.anchors:[];
+  const waveAnchors=showWaves?outlook?.anchors??report.waveCount.anchors:[];
   const wavePoints=waveAnchors.flatMap(a=>{const p=point(g,a.ts,a.price);return p&&p.x>=left&&p.x<=historyEnd&&visible(p.y)?[p]:[];});
   if(wavePoints.length>1)svg+=`<polyline data-wave-swings="candidate" points="${wavePoints.map(p=>`${p.x},${p.y}`).join(" ")}" fill="none" stroke="#a38ebd" stroke-width="1.2" stroke-dasharray="4 3"/>`;
   const latest = report.candles.at(-1), closeY = latest ? g.y(latest.close) : null, atr = pro && options.layers?.atr ? report.indicators.atr.points.at(-1)?.value : undefined;
@@ -145,7 +147,17 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     waveLabels.push(label);
     svg += `<g data-wave-label="${escapeGlobalSvg(a.id)}">` + (Math.abs(label.x-p.x)>2 || Math.abs(label.y-desiredY)>2 ? line(p.x, p.y, label.x, label.y - 5, "#a38ebd", .7) : "") + `<circle cx="${p.x}" cy="${p.y}" r="3" fill="#d0b7f7"/><rect x="${label.x-13}" y="${label.y-14}" width="26" height="20" rx="5" fill="#202036"/>` + text(label.x, label.y, a.label, "#e6d5ff", 13, "middle") + "</g>";
   }
-  if (origin&&showWaves) svg += text(left + 8, bottom - 8, globalWavePhase(report).recovered?(report.lang==="zh"?"C 后恢复 · 历史 ABC 候选":"POST-C RECOVERY · HISTORICAL ABC CANDIDATE"):`${report.lang === "zh" ? "候选" : "CANDIDATE"} · ${report.waveCount.activeWave}`, "#bba8d8", 10);
+  if (origin&&showWaves&&!outlook) svg += text(left + 8, bottom - 8, globalWavePhase(report).recovered?(report.lang==="zh"?"C 后恢复 · 历史 ABC 候选":"POST-C RECOVERY · HISTORICAL ABC CANDIDATE"):`${report.lang === "zh" ? "候选" : "CANDIDATE"} · ${report.waveCount.activeWave}`, "#bba8d8", 10);
+  if(outlook){
+    const latest=g.x(report.candles.at(-1)!.ts);
+    if(latest!==null&&latest>=left+100&&latest<=historyEnd){
+      for(const path of outlook.paths){
+        const trigger=g.y(path.trigger.price),objective=path.objective?g.y(path.objective.price):null;
+        if(visible(trigger))svg+=`<g data-wave-guide="trigger" data-wave-side="${path.direction}">${line(latest-96,trigger,latest-4,trigger,"#b58aff",1.2,"5 4")}</g>`;
+        if(visible(objective))svg+=`<g data-wave-guide="objective" data-wave-side="${path.direction}">${line(latest-72,objective,latest-4,objective,"#b58aff",.9,"2 4")}</g>`;
+      }
+    }
+  }
   const last = report.candles.at(-1), lastY = last ? g.y(last.close) : null;
   if(options.showCloseLabel!==false&&visible(lastY))svg+=text(historyEnd-8,lastY-7,`${report.lang==="zh"?"最后收盘":"LAST CLOSE"} ${globalPrice(report,last!.close)}`,"#d1dae8",10,"end");
   const quote=options.quoteMarker??(report.currentMarket?.quote?{...report.currentMarket.quote,kind:"snapshot" as const}:null),quoteY=quote?g.y(quote.price):null;

@@ -37,6 +37,7 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
       {toggle("vwap",label("Anchored VWAP","锚定 VWAP"),label("Volume-weighted value since the labeled anchor.","自标注锚点起的成交量加权价格。"),Boolean(report.indicators.vwap?.points.length))}
       {toggle("volume",label("Candle volume","K 线成交量"),label("Traded volume per primary candle.","每根主周期 K 线的成交量。"),report.candles.some(candle=>candle.volume>0))}
       {toggle("rsi","RSI 14",label("Momentum from completed closes.","已收盘 K 线的价格动量。"),Boolean(report.indicators.rsi.points.length))}
+      {toggle("waves",label("Wave hypotheses","波浪假设"),label("View conditional price paths and the count invalidation on this timeframe.","查看本周期的条件价格路径和数浪失效位。"))}
       <button type="button" onClick={onReset}>{label("Reset studies","恢复默认指标")}</button>
     </div>
     {studies.length>0&&<details className="global-study-options terminal-applied-studies">

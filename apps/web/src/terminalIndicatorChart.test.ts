@@ -158,14 +158,14 @@ test("the two close-offset ATR outputs can be restored independently of the ATR 
   data.now=25_000;
   const points=terminalChartIndicators(manifest,evaluateIndicator(manifest,data),"BTC-USDT","spot");
   const [atr,upper,lower]=points;
-  assert.deepEqual(points.map(study=>terminalIndicatorVisible(study,{})),[true,false,false]);
+  assert.deepEqual(points.map(study=>terminalIndicatorVisible(study,{})),[true,true,true]);
   assert.equal(upper.title,"Volatility upper");
   assert.equal(atr.pane,"indicator");
   assert.equal(upper.pane,"price");
   assert.equal(atr.points.at(-1)?.value,3);
   assert.equal(upper.points.at(-1)?.value,candles.at(-1)!.close+6);
   assert.equal(lower.points.at(-1)?.value,candles.at(-1)!.close-6);
-  const chosen={[upper.id]:true,[atr.id]:false};
+  const chosen={[upper.id]:true,[lower.id]:false,[atr.id]:false};
   assert.equal(terminalIndicatorVisible({...upper,timeframe:"1Wutc"},chosen),true);
   assert.equal(terminalIndicatorVisible(lower,chosen),false);
   assert.equal(terminalIndicatorVisible(atr,chosen),false);

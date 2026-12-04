@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
-import {globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission} from "@pulse/domain";
+import {globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
 
 type Row=[number,number,number,number,number,number,number];
@@ -64,11 +64,11 @@ test("Terminal replays the Dec 3 selloff with one sourced plan and completed-can
     assert.deepEqual(vwap.points.map(p=>p.ts),anchored.map(c=>c.ts));
     const value=anchored.reduce((sum,c)=>sum+c.quoteVolume!,0)/anchored.reduce((sum,c)=>sum+c.volume,0);
     assert.ok(Math.abs(vwap.points.at(-1)!.value-value)<1e-6);
-    assert.equal(globalDefaultChartLayers(report).vwapBands,false);
+    assert.equal(globalDefaultChartLayers(report).vwapBands,true);
     const svg=globalReportChartSvg(report)!;
     assert.match(svg,/data-setup-study="AVWAP"/);
     assert.doesNotMatch(svg,/data-wave-(?:swings|label)|data-channel-projection|data-channel="/);
-    const reduced=globalReportChartSvg(report,{layers:{rsi:false,volume:false,waves:true}})!;
+    const reduced=globalReportChartSvg(report,{layers:{rsi:false,volume:false,waves:false}})!;
     assert.doesNotMatch(reduced,/data-wave-(?:swings|label)|data-candle-volume|RSI14 ·/);
     if(entry===null)assert.doesNotMatch(svg,/data-trade-plan=|TRADE PLAN · ENTRY/);
     else assert.match(svg,/data-trade-plan=/);
@@ -95,6 +95,10 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
     const {report}=await run(fixture.quote,false);
     const {report:changed}=await run(fixture.quote*1.15,true);
     assert.equal(report.terminalSetup?.primaryCloseAt,primaryClose);
+    const wave=globalWaveOutlook(report)!;
+    assert.equal(wave.cutoff,primaryClose);
+    assert.deepEqual(globalWaveOutlook(changed),wave,"Later evidence on smaller frames cannot reprice wave references");
+    assert.ok(wave.paths.every(path=>!path.objective||(path.direction==="up"?path.objective.price>path.trigger.price:path.objective.price<path.trigger.price)));
     assert.equal(report.strategy?.entryTimeframe,timeframe);
     assert.equal(changed.currentMarket?.quote?.price,fixture.quote*1.15);
     assert.deepEqual(changed.terminalSetup,report.terminalSetup);

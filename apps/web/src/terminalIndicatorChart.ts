@@ -13,8 +13,7 @@ export type TerminalChartIndicator = {
 };
 export type TerminalIndicatorPlotInfo = { units: string; points: number; firstTs?: number; lastTs?: number };
 
-/** A close-offset ATR overlay follows every close. Keep it available for
- * volatility inspection without putting it on the price chart by default. */
+/** Identify close-offset ATR overlays for the chart settings description. */
 function isCloseAtrOffset(graph: IndicatorGraphDefinition, plot: IndicatorGraphPlot) {
   if (plot.pane !== "price") return false;
   const get = (id: string) => graph.nodes.find(node => node.id === id);
@@ -29,7 +28,7 @@ function isCloseAtrOffset(graph: IndicatorGraphDefinition, plot: IndicatorGraphP
 }
 
 export function terminalIndicatorVisible(study: TerminalChartIndicator, preferences: Readonly<Record<string, boolean>>) {
-  return preferences[study.id] ?? !study.atrOffset;
+  return preferences[study.id] ?? true;
 }
 /** A short live capture and retained history may contain the same studies.
  * Their different clocks need a fresh fit instead of inheriting a minute-wide
@@ -63,7 +62,7 @@ export function terminalChartIndicators(manifest:IndicatorManifest,result:Indica
   const outputs=result.outputs??[],offsets=new Set(outputs.filter(({plot})=>isCloseAtrOffset(manifest.graph,plot)).map(({plot})=>plot.id));
   return outputs.map(({plot,points,quantityUnits})=>{
     const units=plot.unit==="price"?(instId.split("-")[1]??"USDT"):plot.unit==="percent"?"%":plot.unit==="volume"?(quantityUnits==="base"?instId.split("-")[0]:quantityUnits==="contracts"?"contracts":stream==="spot"?instId.split("-")[0]:"contracts"):"scalar";
-    return {calculation:manifest.graph.nodes.some(node=>node.kind==="kernel")?"hybrid":"host",id:`${manifest.id}@${manifest.version}:${plot.id}`,parentId:`${manifest.id}@${manifest.version}`,title:plot.label,publisher:manifest.author,instId,units,status:result.status,source:result.provenance.source,reason:result.reason,windowStart:result.provenance.windowStart,windowEnd:result.provenance.windowEnd,bucketMs:result.provenance.graph?.sourceIntervalMs??bucketMs,plot:plot.style,pane:plot.pane,group:`${manifest.id}@${manifest.version}:${units}`,color:plot.color,...(offsets.size<outputs.length&&offsets.has(plot.id)?{atrOffset:true}:{}),points:points.map(point=>({...point}))};
+    return {calculation:manifest.graph.nodes.some(node=>node.kind==="kernel")?"hybrid":"host",id:`${manifest.id}@${manifest.version}:${plot.id}`,parentId:`${manifest.id}@${manifest.version}`,title:plot.label,publisher:manifest.author,instId,units,status:result.status,source:result.provenance.source,reason:result.reason,windowStart:result.provenance.windowStart,windowEnd:result.provenance.windowEnd,bucketMs:result.provenance.graph?.sourceIntervalMs??bucketMs,plot:plot.style,pane:plot.pane,group:`${manifest.id}@${manifest.version}:${units}`,color:plot.color,...(offsets.has(plot.id)?{atrOffset:true}:{}),points:points.map(point=>({...point}))};
   });
 }
 

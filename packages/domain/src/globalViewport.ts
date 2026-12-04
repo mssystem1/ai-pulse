@@ -6,10 +6,6 @@ import {globalSetupStudySeries} from "./globalSetupStudies.js";
 
 export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean};
 export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
-  if(report.terminalSetup)return {
-    studyScale:"setup" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
-    ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:false,range:false,volumeProfile:false,footprint:false,volume:true,rsi:true,
-  };
   if(report.tier==="pro"&&report.decisionVersion==="decision-v5"&&report.strategy?.targetPolicy==="active-zones-v1"&&report.indicators.ema?.some(e=>e.points.length))return {
     studyScale:"context" as const,channel:false,localChannel:false,allSmas:false,sma:false,regression:false,fibonacci:false,waves:false,
     ema:true,vwap:Boolean(report.indicators.vwap),vwapBands:true,range:Boolean(report.range||report.horizonContext?.zones.length||report.horizonContext?.ranges.length),volumeProfile:Boolean(report.orderFlow),footprint:Boolean(report.orderFlow?.footprints.length),
@@ -17,12 +13,9 @@ export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
   return globalStructureChartLayers(report);
 }
 export function globalStructureChartLayers(report:GlobalReport):GlobalChartLayers{
-  if(report.terminalSetup){
-    const broad=globalChannelAvailability(report,"broad").available;
-    return {...globalDefaultChartLayers(report),channel:broad,localChannel:!broad&&globalChannelAvailability(report,"local").available,range:true};
-  }
   const pro=report.tier==="pro";
-  return {studyScale:"context" as const,channel:true,localChannel:true,allSmas:pro,sma:true,regression:pro,fibonacci:pro&&globalMeasuredFib(report)!==null,waves:true,ema:false,vwap:false,vwapBands:false,range:false};
+  const broad=globalChannelAvailability(report,"broad").available;
+  return {studyScale:"context",channel:!report.terminalSetup||broad,localChannel:!report.terminalSetup||!broad&&globalChannelAvailability(report,"local").available,allSmas:pro,sma:true,regression:pro,fibonacci:pro&&globalMeasuredFib(report)!==null,waves:true,ema:false,vwap:false,vwapBands:false,range:Boolean(report.terminalSetup)};
 }
 export function globalMeasuredFib(report:GlobalReport){
   const levels=report.indicators.fibonacci,ids=levels[0]?.anchorIds,anchors=[...report.indicators.pivots,...report.waveCount.anchors];
@@ -37,7 +30,7 @@ export function globalMeasuredFib(report:GlobalReport){
  * last two labels. Full history / Fib anchors remain explicit larger views. */
 export function globalStructuralWindow(report:GlobalReport,fitFib=false){
   const count=report.candles.length,minimum=report.strategy?Math.min(260,report.strategy.lookbackBars):/[WM]/.test(report.snapshot.timeframe)?120:/D/.test(report.snapshot.timeframe)?90:96;
-  const times=[...(report.indicators.channels??[]).map(c=>c.startTs),...(report.terminalSetup?[]:report.waveCount.anchors.map(a=>a.ts)),...(report.range?[report.range.startTs]:[])];
+  const times=[...(report.indicators.channels??[]).map(c=>c.startTs),...report.waveCount.anchors.map(a=>a.ts),...(report.range?[report.range.startTs]:[])];
   if(fitFib){const fib=globalMeasuredFib(report);if(fib)times.push(fib.a.ts,fib.b.ts);}
   const earliest=Math.min(...times),index=report.candles.findIndex(c=>c.ts>=earliest),needed=index<0?minimum:count-index+6;
   return Math.min(count,fitFib?count:260,Math.max(minimum,needed));

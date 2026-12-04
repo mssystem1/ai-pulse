@@ -22,7 +22,7 @@ for(const slope of [.2,-.2])test(`parallel ${slope>0?"rising":"falling"} channel
   report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Available chart evidence."};
   const layers=globalStructureChartLayers(report),chart=globalReportChartSvg(report,{layers})!;
   assert.match(chart,/data-channel="broad"/);
-  assert.doesNotMatch(chart,/data-channel="local"|data-channel-projection|data-wave-label/);
+  assert.doesNotMatch(chart,/data-channel="local"|data-channel-projection/);
   const channel=result.channels.find(item=>item.scope==="broad")!;
   const end=bars.at(-15)!.ts,start=channel.startTs;
   const visible=globalStructuralScaleValues(report,start,{channel:true,localChannel:false},end);

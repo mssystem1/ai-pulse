@@ -9,6 +9,7 @@ import type {ReportExportAccess} from "./reportDownload";
 import {globalLiveCandle,type GlobalLiveCandle} from "./globalLiveCandle";
 import { terminalIndicatorSeries, terminalIndicatorPrimaryClock, terminalIndicatorEvents, terminalIndicatorPriceFormat, terminalIndicatorPlotInfo, terminalIndicatorVisible, type TerminalChartIndicator, type TerminalIndicatorPlotInfo } from "./terminalIndicatorChart";
 import { TerminalChartStudies } from "./TerminalChartStudies";
+import { TerminalWaveOutlook } from "./TerminalWaveOutlook";
 import {IndicatorRuntimeBadge} from "./IndicatorRuntimeBadge";
 import {TerminalSetupEntryNotice} from "./TerminalSetupEntryNotice";
 import {TerminalExecutionStudies} from "./TerminalExecutionStudies";
@@ -71,11 +72,20 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   const evidenceKey=useMemo(()=>JSON.stringify({...report,narrative:undefined}),[report]);
   const chartReport=useMemo(()=>report,[evidenceKey]);
   const viewport=useRef<{key:string;logical:{from:number;to:number}|null;time:{from:Time;to:Time}|null;price:{from:number;to:number}|null;autoScale:boolean;defaultWindow:boolean}|null>(null);
-  const ref = useRef<HTMLDivElement>(null), reset = useRef<() => void>(() => {}),focus = useRef<() => void>(() => {}),history = useRef<() => void>(() => {}),fitFib=useRef<()=>void>(()=>{});
+  const ref = useRef<HTMLDivElement>(null), reset = useRef<() => void>(() => {}),focus = useRef<() => void>(() => {}),history = useRef<() => void>(() => {}),fitFib=useRef<()=>void>(()=>{}),fitWave=useRef<()=>void>(()=>{});
   const [microMode,setMicroMode]=useState(false);
   useEffect(()=>setMicroMode(false),[report.snapshot.instId,report.snapshot.timeframe]);
   const [chartView,setChartView]=useState<"setup"|"structure"|"history"|"fibonacci">("setup");
-  const pro = report.tier === "pro", [layers, setLayers] = useState<GlobalChartLayers>(()=>globalDefaultChartLayers(report));
+  const wavePreferenceKey=`pulse-wave-visibility-v1:${indicatorWallet?.toLowerCase()??"local"}`;
+  const pro = report.tier === "pro", [layers, setLayers] = useState<GlobalChartLayers>(()=>{
+    const defaults=globalDefaultChartLayers(report);
+    if(terminal)try{
+      const stored=localStorage.getItem(wavePreferenceKey);
+      if(stored!==null)return {...defaults,waves:stored==="true"};
+    }catch{/* Use the chart defaults for this session. */}
+    return defaults;
+  });
+  useEffect(()=>{if(terminal)try{localStorage.setItem(wavePreferenceKey,String(Boolean(layers.waves)));}catch{/* Use the in-memory selection. */}},[terminal,wavePreferenceKey,layers.waves]);
   const showRsi=pro&&layers.rsi!==false&&(!terminal||Boolean(report.indicators.rsi.points.length));
   const baseChartHeight=pro?490:540;
   const vwap=report.indicators.vwap,latestVwap=vwap?.points.at(-1);
@@ -246,6 +256,10 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     reset.current = ()=>{if(viewport.current?.key===viewportKey)viewport.current.defaultWindow=true;resetView();};
     history.current=()=>showWindow(data.length,true);
     fitFib.current=()=>showWindow(globalStructuralWindow(report,true));
+    fitWave.current=()=>{
+      const start=data.findIndex(candle=>candle.ts===report.waveCount.anchors[0]?.ts);
+      if(start>=0)showWindow(Math.min(data.length,data.length-start+4));
+    };
     focus.current=()=>showWindow(Math.max(180,globalSetupWindow(report)));
     const chartElement=chart.chartElement(),markUserViewport=()=>{defaultWindow=false;};
     const viewportEvents=["pointerdown","wheel","touchstart"] as const;
@@ -328,7 +342,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
         viewport.current={key:viewportKey,logical:chart.timeScale().getVisibleLogicalRange(),time:chart.timeScale().getVisibleRange(),price:scale.getVisibleRange(),autoScale:scale.options().autoScale,defaultWindow};
       }
       for(const event of viewportEvents)chartElement.removeEventListener(event,markUserViewport,true);
-      chart.remove();reset.current=()=>{};focus.current=()=>{};history.current=()=>{};updateLayers.current=()=>{};updateQuote.current=()=>{};updateForming.current=()=>{};updateTerminalIndicators.current=()=>{};
+      chart.remove();reset.current=()=>{};focus.current=()=>{};history.current=()=>{};fitWave.current=()=>{};updateLayers.current=()=>{};updateQuote.current=()=>{};updateForming.current=()=>{};updateTerminalIndicators.current=()=>{};
     };
   }, [chartReport, pro,showRsi,appearance,viewportIdentity,indicatorIdentity,microMode]);
   useEffect(()=>{updateTerminalIndicators.current(terminalIndicators);},[terminalIndicators,microMode]);
@@ -350,11 +364,12 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     {terminal&&<TerminalChartStudies report={report} layers={layers} studies={appliedIndicators} visibility={outputVisibility} onLayers={setLayers}
       onToggle={study=>setOutputVisibility(current=>({...current,[study.id]:!terminalIndicatorVisible(study,current)}))}
       onReset={()=>{setLayers(globalDefaultChartLayers(report));setOutputVisibility({});setChartView("setup");}}/>}
+    {terminal&&layers.waves&&<TerminalWaveOutlook report={report} onFit={()=>{setInspect(true);fitWave.current();ref.current?.scrollIntoView({block:"start"});}}/>}
     {!terminal && pro && <><button onClick={()=>{setLayers(globalDefaultChartLayers(report));setChartView("setup");}}>{report.lang==="zh"?"入场视图":"Setup view"}</button><div className="global-chart-presets" role="group" aria-label={report.lang==="zh"?"图表视图":"Chart views"}><button aria-pressed={layers.studyScale==="context"} onClick={()=>setLayers(current=>({...current,studyScale:current.studyScale==="context"?"setup":"context"}))}>{report.lang==="zh"?"价值背景":"Value context"}</button><button onClick={()=>setLayers(globalDefaultChartLayers(report))}>{report.lang==="zh"?"恢复默认指标":"Reset studies"}</button><span>{report.lang==="zh"?"视图切换已保存的研究，保留平移和缩放。“恢复默认指标”只恢复指标选择。":"Views select saved studies while keeping your pan and zoom. Reset studies restores indicator choices."}</span></div><details className="global-study-options" open><summary>{report.lang==="zh"?"指标设置":"Indicator settings"}</summary><p className="global-control-hint">{report.lang==="zh"?"点按指标显示或隐藏；高亮表示已启用，灰色表示本报告不可用。开关只改变显示，已保存的 Entry、SL 和 TP 不变。":"Tap a study to show or hide it. Highlighted means enabled; dimmed means unavailable in this report. These controls change the display, keeping the saved Entry, SL and TP."}</p><div className="global-layer-controls">{controls.map(([key,label])=><button key={key} data-study-key={key} aria-pressed={Boolean(layers[key])} title={key==="channel"?globalChannelAvailability(report,"broad").reason:key==="localChannel"?globalChannelAvailability(report,"local").reason:undefined} disabled={key==="fibonacci"&&!fibAnchors||key==="ema"&&!report.indicators.ema?.some(e=>e.points.length)||key==="vwapBands"&&!report.indicators.vwap?.bands?.length||key==="range"&&!report.range&&!report.horizonContext?.zones.length&&!report.horizonContext?.ranges.length||key==="vwap"&&!report.indicators.vwap||key==="channel"&&!globalChannelAvailability(report,"broad").available||key==="localChannel"&&!globalChannelAvailability(report,"local").available||key==="channelMid"&&!report.indicators.channels?.length} onClick={()=>setLayers(current=>({...current,[key]:!current[key],...(key==="allSmas"?{sma:!current.allSmas}:{}),...(key==="vwapBands"&&!current.vwapBands?{vwap:true}:{})}))}>{label}</button>)}</div></details></>}
     <details className="global-chart-controls-help"><summary>{report.lang==="zh"?"视图控件说明":"View controls explained"}</summary><dl>
       {pro&&<><dt>{report.lang==="zh"?"入场视图":"Setup view"}</dt><dd>{report.lang==="zh"?"恢复本报告默认的趋势、价值与区间研究，选择入场导出视图，并保留实时图表的缩放。":"Restore the report’s default trend, value and range studies and choose the setup export view, keeping the live chart’s zoom."}</dd>
       <dt>{report.lang==="zh"?"价值背景":"Value context"}</dt><dd>{report.lang==="zh"?"自动价格比例纳入已启用价值研究的更完整范围。关闭时聚焦当前 K 线与计划附近；手动价格比例保持不变。":"Include the full extent of enabled saved value studies in automatic scaling. Turn off to focus near visible candles and the setup; a manual price scale stays in place."}</dd></>}
-      <dt>{report.lang==="zh"?"结构视图":"Structure view"}</dt><dd>{terminal?(report.lang==="zh"?"显示支撑阻力和一个可用通道，保留当前视窗。":"Show support and resistance and one available channel, keeping the current viewport."):(report.lang==="zh"?"启用可用的通道、均线、回归、斐波那契和波浪研究，保持当前实时视窗。":"Enable available channels, moving averages, regression, Fibonacci and wave studies, keeping the current live viewport.")}</dd>
+      <dt>{report.lang==="zh"?"结构视图":"Structure view"}</dt><dd>{report.lang==="zh"?"启用可用的通道、均线、回归、斐波那契和波浪研究，保持当前实时视窗。":"Enable available channels, moving averages, regression, Fibonacci and wave studies, keeping the current live viewport."}</dd>
       <dt>{report.lang==="zh"?"全部历史":"Full history"}</dt><dd>{report.lang==="zh"?"显示报告保存的全部 K 线并自动调整价格比例。在手机上同时打开 K 线检查视图。":"Fit every candle saved in this report and its automatic price scale. On phones this also opens candle inspection."}</dd>
     </dl></details>
     {!terminal&&pro&&!report.indicators.channels?.length&&<p className="global-meta">{globalChannelAvailability(report,"broad").reason}</p>}

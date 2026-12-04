@@ -20,6 +20,7 @@ export * from "./globalDecision.js";
 export * from "./globalOrderReview.js";
 export * from "./globalEntryPlan.js";
 export * from "./globalChannels.js";
+export * from "./globalWaveOutlook.js";
 export * from "./globalEntryChart.js";
 export * from "./globalCoverage.js";
 export * from "./globalRange.js";
