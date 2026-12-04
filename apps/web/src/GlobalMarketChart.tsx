@@ -61,6 +61,9 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   const terminalIndicators=useMemo(()=>enabledIndicators.filter(item=>item.sourceKind!=="executed-flow"),[enabledIndicators]);
   const executionIndicators=useMemo(()=>enabledIndicators.filter(item=>item.sourceKind==="executed-flow"),[enabledIndicators]);
   const appliedExecution=useMemo(()=>appliedIndicators.filter(item=>item.sourceKind==="executed-flow"),[appliedIndicators]);
+  // Price overlays share pane zero. Keep their series attached while hidden
+  // so showing one does not rebuild the candle chart or reset pan and zoom.
+  const attachedIndicators=appliedIndicators.filter(item=>item.sourceKind!=="executed-flow"&&(item.pane==="price"||terminalIndicatorVisible(item,outputVisibility)));
   const appearance=useGlobalChartAppearance(),paint=(color:string)=>globalChartColor(color,appearance);
   const options={...chartOptions,layout:{...chartOptions.layout,fontSize:appearance==="light"?13:11,fontFamily:'Inter, "Segoe UI", sans-serif',background:{type:ColorType.Solid,color:appearance==="light"?"#f8fbff":"#0d1420"},textColor:globalChartColor("#8d9cb3",appearance,"text")},grid:{...chartOptions.grid,horzLines:{...chartOptions.grid.horzLines,color:appearance==="light"?"#cbd5e4":"#263142"}}};
   // Parsing a saved report can return a fresh object on each parent refresh.
@@ -78,8 +81,9 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   const vwap=report.indicators.vwap,latestVwap=vwap?.points.at(-1);
   const layerState=useRef(layers);layerState.current=layers;
   const indicatorState=useRef(terminalIndicators);indicatorState.current=terminalIndicators;
+  const attachedState=useRef(attachedIndicators);attachedState.current=attachedIndicators;
   const paneGroups=[...new Set(terminalIndicators.filter(item=>item.pane!=="price").map(item=>item.group??item.id))];
-  const indicatorIdentity=terminalIndicators.map(item=>[item.id,item.plot??"line",item.pane??"indicator",item.group??item.id].join(":")).join("|");
+  const indicatorIdentity=attachedIndicators.map(item=>[item.id,item.plot??"line",item.pane??"indicator",item.group??item.id].join(":")).join("|");
   const focusTerminalIndicators=useRef<()=>void>(()=>{});
   const updateTerminalIndicators=useRef<(studies:TerminalChartIndicator[])=>void>(()=>{});
   const [indicatorReadings,setIndicatorReadings]=useState<Record<string,string>>({});
@@ -104,7 +108,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
   const [candleDetail,setCandleDetail]=useState<{ts:number;open:number;high:number;low:number;close:number;volume:number;live:boolean}|null>(null);
   const updateQuote=useRef<(value:GlobalChartQuote|null)=>void>(()=>{});
   const [overlay, setOverlay] = useState({ svg: "", width: 0, height: 0 }), [readout] = useState(""),[inspect,setInspect]=useState(false);
-  useEffect(()=>{if(terminalIndicators.length)setInspect(true);else setMicroMode(false);},[indicatorIdentity]);
+  useEffect(()=>{if(terminalIndicators.length)setInspect(true);else setMicroMode(false);},[indicatorIdentity,terminalIndicators.length]);
   const selection=useRef(selectedPathId);selection.current=selectedPathId;
   const fibAnchors = globalFibonacciAnchors(report);
   const overview=useMemo(()=>{const svg=globalReportChartSvg(report,{layers,selectedPathId,structure:chartView==="structure",fullHistory:chartView==="history",fitFibonacci:chartView==="fibonacci",quoteMarker:quote??undefined}),height=pro?709:530;return themeGlobalChartSvg(svg?.replace(/height="\d+" viewBox="0 0 1300 \d+"/,`height="${height}" viewBox="0 65 1300 ${height}"`)??"",appearance);},[report,layers,selectedPathId,pro,chartView,appearance,quote?.price,quote?.ts,quote?.kind]);
@@ -185,7 +189,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       chart.panes()[1]?.setHeight(170);
     }
     const displayStudy=(study:TerminalChartIndicator)=>microMode?study:terminalIndicatorPrimaryClock(study,report.candles,report.snapshot.timeframe);
-    const indicatorSeries = indicatorState.current.map((item, index) => {
+    const indicatorSeries = attachedState.current.map((item, index) => {
       const paneIndex=item.pane==="price"?0:(showRsi?2:1)+paneGroups.indexOf(item.group??item.id);
       const common={color:paint(item.color??palette[index%palette.length]),priceLineVisible:false,lastValueVisible:true,title:"",priceFormat:terminalIndicatorPriceFormat(item.units)};
       const lineSeries=item.plot==="histogram"?null:chart.addSeries(LineSeries,{...common,lineWidth:2,pointMarkersVisible:displayStudy(item).points.filter(point=>Number.isFinite(point.value)).length===1,pointMarkersRadius:3},paneIndex);
@@ -194,7 +198,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       const markers=createSeriesMarkers(series,[]);
       return {id:item.id,series,lineSeries,markers,paneIndex,group:item.group??item.id,conditionLine:undefined as IPriceLine|undefined};
     });
-    const executionPrice=terminalIndicators.length?chart.addSeries(LineSeries,{color:paint("#ffcb76"),lineWidth:2,title:"",priceFormat:{type:"price",precision:report.snapshot.pricePrecision,minMove:10**-report.snapshot.pricePrecision},priceLineVisible:false,lastValueVisible:true}):null;
+    const executionPrice=attachedState.current.length?chart.addSeries(LineSeries,{color:paint("#ffcb76"),lineWidth:2,title:"",priceFormat:{type:"price",precision:report.snapshot.pricePrecision,minMove:10**-report.snapshot.pricePrecision},priceLineVisible:false,lastValueVisible:true}):null;
     // Assign all proportions after all panes exist. Sequential pixel sizing
     // while adding panes otherwise compresses the earlier studies on resize.
     chart.panes().forEach((pane,index)=>pane.setStretchFactor((index===0?baseChartHeight:170)/chartHeight));
@@ -210,7 +214,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       if(ref.current)ref.current.dataset.executionPricePoints=String(price?.points.length??0);
       for(const entry of indicatorSeries){
         const item=studies.find(study=>study.id===entry.id);
-        if(item)entry.series.applyOptions({title:"",color:paint(item.color??palette[indicatorSeries.indexOf(entry)%palette.length]),priceFormat:terminalIndicatorPriceFormat(item.units)});
+        entry.series.applyOptions(item?{visible:true,title:"",color:paint(item.color??palette[indicatorSeries.indexOf(entry)%palette.length]),priceFormat:terminalIndicatorPriceFormat(item.units)}:{visible:false});
         entry.series.setData(item?terminalIndicatorSeries(displayStudy(item)).map(point=>({...point,time:point.time as UTCTimestamp})):[]);
         entry.lineSeries?.applyOptions({pointMarkersVisible:Boolean(item&&displayStudy(item).points.filter(point=>Number.isFinite(point.value)).length===1)});
         if(entry.conditionLine){entry.series.removePriceLine(entry.conditionLine);entry.conditionLine=undefined;}
@@ -244,9 +248,8 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     fitFib.current=()=>showWindow(globalStructuralWindow(report,true));
     focus.current=()=>showWindow(Math.max(180,globalSetupWindow(report)));
     const chartElement=chart.chartElement(),markUserViewport=()=>{defaultWindow=false;};
-    chartElement.addEventListener("pointerdown",markUserViewport,{passive:true});
-    chartElement.addEventListener("wheel",markUserViewport,{passive:true});
-    chartElement.addEventListener("touchstart",markUserViewport,{passive:true});
+    const viewportEvents=["pointerdown","wheel","touchstart"] as const;
+    for(const event of viewportEvents)chartElement.addEventListener(event,markUserViewport,{passive:true,capture:true});
     chart.subscribeCrosshairMove(event=>{
       const readings:Record<string,string>={};for(const entry of indicatorSeries){const value=event.seriesData.get(entry.series);const item=indicatorState.current.find(study=>study.id===entry.id);if(value&&"value" in value&&item)readings[entry.id]=Number(value.value).toLocaleString(undefined,{maximumFractionDigits:5})+" "+item.units;}setIndicatorReadings(readings);
       const c=event.seriesData.get(candles);if(c&&"open" in c&&typeof event.time==="number"){
@@ -318,7 +321,15 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       }
       frame = requestAnimationFrame(render);
     }; frame = requestAnimationFrame(render);
-    return () => { cancelAnimationFrame(frame); chartElement.removeEventListener("pointerdown",markUserViewport);chartElement.removeEventListener("wheel",markUserViewport);chartElement.removeEventListener("touchstart",markUserViewport);chart.remove(); reset.current = () => {};focus.current=()=>{};history.current=()=>{};updateLayers.current=()=>{};updateQuote.current=()=>{};updateForming.current=()=>{};updateTerminalIndicators.current=()=>{}; };
+    return () => {
+      cancelAnimationFrame(frame);
+      if(chartElement.clientWidth>0&&chart.timeScale().getVisibleLogicalRange()){
+        const scale=chart.priceScale("right");
+        viewport.current={key:viewportKey,logical:chart.timeScale().getVisibleLogicalRange(),time:chart.timeScale().getVisibleRange(),price:scale.getVisibleRange(),autoScale:scale.options().autoScale,defaultWindow};
+      }
+      for(const event of viewportEvents)chartElement.removeEventListener(event,markUserViewport,true);
+      chart.remove();reset.current=()=>{};focus.current=()=>{};history.current=()=>{};updateLayers.current=()=>{};updateQuote.current=()=>{};updateForming.current=()=>{};updateTerminalIndicators.current=()=>{};
+    };
   }, [chartReport, pro,showRsi,appearance,viewportIdentity,indicatorIdentity,microMode]);
   useEffect(()=>{updateTerminalIndicators.current(terminalIndicators);},[terminalIndicators,microMode]);
   useEffect(()=>{updateLayers.current(layers);},[layers]);
