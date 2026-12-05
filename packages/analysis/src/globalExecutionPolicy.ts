@@ -63,6 +63,12 @@ export function deriveGlobalExecutionPolicy(
   const eventKnownAt=plan.evidence?.completedAt??plan.entryBasis.knownAt;
   const eventAfter=Math.max(plan.entryBasis.knownAt,plan.reference.completedAt-duration*settings.timeToLiveBars);
   const targetAllocations=plan.targets.length===1?[1]:plan.targets.length===2?[.5,.5]:[.5,.3,.2];
+  if(plan.evidence?.kind==="held_reclaim")return {
+    entry:{lower:sourceBoundary,upper:sourceBoundary},
+    policy:{version:"execution-policy-v1",id:"held-reclaim-passive-v1",configurationKey:`${report.snapshot.instId}:${frame}:held-reclaim-v1`,
+      family:plan.family,mode:"passive_limit",sourceBoundary,eventTimeframe:frame,eventKnownAt,eventAfter:eventKnownAt,
+      expiresAt:eventKnownAt+5*duration,confirmationBars:1,fillWindowBars:4,stopManagement:"structural_fixed",targetAllocations,entryRegion:"source_zone"},
+  };
   if(plan.entryReaction){
     // The completed execution-frame source fixes the limit, volatility and
     // lifetime together. A refresh is not a new order or a renewed deadline.

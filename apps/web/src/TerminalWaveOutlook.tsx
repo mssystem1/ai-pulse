@@ -19,6 +19,7 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
   }[outlook.supportsCount?outlook.phase:"confirmed-swings"];
   const labels={
     "confirmed-swing":tr("Confirmed swing","已确认摆动"),
+    "structure-zone":tr("Support or resistance zone","支撑或阻力区间"),
     "observed-extreme":tr("Observed extreme","已观察极值"),
     "wave-extension":tr("1.618 × wave 1","第 1 浪的 1.618 倍"),
     "range-height":tr("Consolidation-height projection","整理区间高度投影"),
@@ -26,7 +27,8 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
   };
   return <section className="terminal-wave-outlook" aria-label={tr("Wave hypotheses","波浪假设")} data-wave-outlook={report.snapshot.timeframe}>
     <div className="terminal-wave-heading"><div><strong>{tr("Wave hypotheses","波浪假设")} · {frame}</strong><small>{phase}</small></div>
-      {lead&&(outlook.supportsCount||lead.path.objectives.length>0)&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
+      {lead&&(outlook.pattern||reclaim||outlook.supportsCount||lead.path.objectives.length>0)&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
+    {outlook.pattern&&<small>{tr(`Converging range from four confirmed swings. Breakout candle closed at ${price(outlook.pattern.breakout.close)}.`,`收敛区间由四个已确认的摆动位形成。突破 K 线收于 ${price(outlook.pattern.breakout.close)}。`)}</small>}
     <div className="terminal-wave-paths">
       {lead?[lead.path].map(path=>{
         const up=path.direction==="up",trigger=price(path.trigger.price);

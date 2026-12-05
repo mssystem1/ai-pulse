@@ -35,7 +35,13 @@ export function globalSetupAdmission(report:GlobalReport){
  const quoteCutoff=d?.entryReaction?cutoff:cutoff+5000;
  const primaryTerminalEntry=report.terminalSetup?.primaryCloseAt!==undefined&&!report.terminalSetup.retainedWeekly&&report.scenario?.state!=="entry_observed";
  const observesTargetBeforeEntry=primaryTerminalEntry||!["structural-edge-passive-v2","structural-edge-passive-v3","entry-reaction-passive-v1"].includes(d?.executionPolicy?.id??"");
- if(d&&observesTargetBeforeEntry&&valid&&quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=cutoff+5000&&quote.ts>=cutoff-60000&&sign*(quote.price-target!)>=0){blockers.push("objective_already_reached");reasons.push("The current quote has already reached or passed this plan's first target area. The saved entry and targets are available for review.");}
+ const reachedByQuote=quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=cutoff+5000&&quote.ts>=cutoff-60000&&sign*(quote.price-target!)>=0;
+ const reclaim=d?.evidence?.kind==="held_reclaim"?d.evidence:undefined;
+ const reachedAfterReclaim=reclaim&&report.currentMarket&&report.candles.some(c=>c.confirmed&&c.ts>=reclaim.completedAt&&sign*((sign===1?c.high:c.low)-target!)>=0);
+ if(d&&observesTargetBeforeEntry&&valid&&(!reclaim||report.scenario?.state!=="entry_observed")&&(reachedByQuote||reachedAfterReclaim)){
+   blockers.push("objective_already_reached");
+   reasons.push(reachedAfterReclaim?"Price reached the first target area after the completed reclaim. The saved levels are available for review.":"The current quote has already reached or passed this plan's first target area. The saved entry and targets are available for review.");
+ }
  if(d&&valid&&quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=quoteCutoff&&quote.ts>=cutoff-60000&&sign*(quote.price-stop!)<=0){blockers.push("stop_already_breached");reasons.push("The current quote has reached or passed this plan's fixed hard stop. This saved opportunity supplies no new entry; a new supported setup is required. This does not assert an exchange fill or cancel an exchange order.");}
  const ended=report.scenario&&["invalidated","expired","completed","entry_observed"].includes(report.scenario.state);
  if(ended){blockers.push("opportunity_ended");reasons.push("This opportunity has ended or its entry price was already observed. Its saved prices are for review, not a new entry.");}

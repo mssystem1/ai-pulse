@@ -27,11 +27,12 @@ export function applyGlobalPriceZones(report:GlobalReport,settings:Partial<Globa
       const edge=p.side==="long"?"lower":"upper",outer=report.indicators.vwap?.bands?.find(b=>b.multiple===3)?.[edge].at(-1)?.value;
       if(outer!==undefined&&outer>0)return band(price,outer);
     }
-    if(p.evidence){const e=p.evidence,test=[...sources,...(report.currentMarket?.frames??[])].find(s=>s.timeframe===e.timeframe)?.candles.find(c=>c.ts===e.testTs);if(test)return band(price,test.close);}
+    if(p.evidence&&p.evidence.kind!=="held_reclaim"){const e=p.evidence,test=[...sources,...(report.currentMarket?.frames??[])].find(s=>s.timeframe===e.timeframe)?.candles.find(c=>c.ts===e.testTs);if(test)return band(price,test.close);}
     return band(price,price);
   };
   const targetBand=(p:Plan,t:Plan["targets"][number]):Band=>{
-    if(p.entryReaction&&t.timeframe===report.entryStudy?.timeframe&&p.entryReaction.level?.reference!=="previous-candle")return band(t.price,t.price);
+    const primary=report.terminalSetup?.primaryCloseAt!==undefined&&t.timeframe===tf;
+    if(p.entryReaction&&t.timeframe===report.entryStudy?.timeframe&&!primary)return band(t.price,t.price);
     return globalPrimaryTargetBand(p.side,p.entryBasis.price,t,report.candles,report.horizonContext?.zones??[]);
   };
   function fit(p:Plan){

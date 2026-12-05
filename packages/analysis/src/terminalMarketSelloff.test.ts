@@ -3,9 +3,10 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
-import {globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
+import {globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
 import {applyGlobalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
+import {prepareGlobalReport} from "./globalReport.js";
 
 type Row=[number,number,number,number,number,number,number];
 const fixture=JSON.parse(gunzipSync(readFileSync(new URL("./terminalMarketSelloff.fixture.json.gz",import.meta.url))).toString()) as {
@@ -180,6 +181,7 @@ test("the completed Dec 3 daily breakdown projects 45,668 and 38,534 from actual
     [38_534,"equal-legs",[81_200,55_134,64_600]],
   ]);
   assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-projection="down" data-wave-gate="50847" data-wave-targets="45668,38534"/);
+  assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-pattern="converging-range" data-wave-breakout-close="52847"/);
   const dailyPlan=report.discretionaryPlan!;
   assert.equal(dailyPlan.entryReaction?.kind,"completed_break");
   assert.equal(dailyPlan.entry,55_134);
@@ -250,4 +252,39 @@ test("a distant daily entry falls back to the latest sourced break with wick pro
   const altered=structuredClone(report);
   altered.discretionaryPlan!.entryReaction!.level!.anchorTs-=86_400_000;
   assert.equal(GlobalReportSchema.safeParse(altered).success,false);
+});
+
+test("a completed BTC hourly reclaim can qualify a single tactical long against the wider downtrend",()=>{
+  const input=JSON.parse(gunzipSync(readFileSync(new URL("./terminalTacticalReclaim.fixture.json.gz",import.meta.url))).toString()) as Pick<Parameters<typeof prepareGlobalReport>[0],"market"|"hierarchyMarkets"|"contextMarket">;
+  const replay=()=>prepareGlobalReport({...input,tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:"primary-close"});
+  const r=replay(),p=r.discretionaryPlan!;
+  assert.equal(r.terminalSetup?.bias,"long");
+  assert.equal(r.terminalSetup?.contextUse,"advisory");
+  const higher=r.hierarchy?.find(row=>row.timeframe==="4H");
+  assert.ok(higher?.price!=null&&higher.sma55!=null&&higher.smaChange!=null&&higher.price<higher.sma55&&higher.smaChange<0);
+  assert.equal(p.evidence?.kind,"held_reclaim");
+  assert.equal(p.entry,41_540.70);
+  assert.equal(p.stopBasis.price,40_787.10);
+  assert.ok(Math.abs(p.stop-40_473.8808188)<1e-6);
+  assert.deepEqual(p.priceZones?.targets,[{lower:42_948.40,upper:43_919.30},{lower:45_195.30,upper:45_437.20},{lower:48_989.90,upper:49_719.60}]);
+  assert.equal(p.executionPolicy?.mode,"passive_limit");
+  assert.equal(r.alternatePlan,undefined);
+  assert.ok(globalDecision(r).limitPlanReady);
+  const svg=globalReportChartSvg(r,{layers:{waves:true},waveQuote:r.currentMarket!.quote!.price})!;
+  assert.match(svg,/data-wave-pattern="swing-reclaim" data-reclaim-level="41540.7"/);
+  assert.match(svg,/data-wave-projection="up" data-wave-gate="41540.7" data-wave-targets="43919.3,45195.3,49719.6"/);
+  assert.doesNotMatch(svg,/data-wave-projection="down"/);
+  const tampered=structuredClone(r);
+  tampered.discretionaryPlan!.executionPolicy!.expiresAt+=3_600_000;
+  assert.equal(GlobalReportSchema.safeParse(tampered).success,false);
+  const heldClosed=p.evidence!.completedAt;
+  input.market.fetchedAt=new Date(heldClosed-1).toISOString();
+  assert.notEqual(replay().discretionaryPlan?.evidence?.kind,"held_reclaim");
+  const next={ts:heldClosed,open:42_948.4,low:42_180,high:43_100,close:42_300,volume:1_400,confirmed:true};
+  input.market={...input.market,fetchedAt:new Date(heldClosed+3_600_001).toISOString(),ticker:{...input.market.ticker,last:42_300,ts:String(heldClosed+3_600_001)},candles:[...input.market.candles,next]};
+  const passed=replay();
+  assert.equal(passed.discretionaryPlan?.entry,p.entry);
+  assert.equal(passed.discretionaryPlan?.stop,p.stop);
+  assert.ok(globalSetupAdmission(passed).blockers.includes("objective_already_reached"));
+  assert.equal(globalDecision(passed).limitPlanReady,false);
 });

@@ -12,6 +12,7 @@ type Choice=Pick<NonNullable<GlobalReport["discretionaryPlan"]>,"side"|"family"|
 const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level_retest",entryBasis:{kind:"entry_reaction",timeframe:r.timeframe,knownAt:r.knownAt,price:r.entry},entryReaction:{version:"entry-reaction-v1",kind:r.kind,timeframe:r.timeframe,anchorTs:r.anchorTs,previousTs:r.previousTs,knownAt:r.knownAt,atrTs:r.atr.ts,atrKnownAt:r.atr.knownAt,atrValue:r.atr.value,expiresAt:r.expiresAt,...(r.level?{level:r.level}:{})}});
 
 export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
+  if(applyHeldReclaimPlan(report,settings))return;
   applyGlobalDiscretionaryPlan(report,settings);
   if(!report.terminalSetup||report.terminalSetup.rejection||(report.snapshot.timeframe==="1Wutc"&&report.terminalSetup.primaryCloseAt===undefined))return;
   const blocker=terminalSetupBlocker(report);
@@ -32,6 +33,24 @@ export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Par
     report.strategyMix=candidate.strategyMix;
     return;
   }
+}
+
+function applyHeldReclaimPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
+  const setup=report.terminalSetup,frame=report.snapshot.timeframe;
+  if(setup?.primaryCloseAt===undefined||setup.rejection||!["15m","1H","4H","1Dutc"].includes(frame))return false;
+  const reclaim=globalWaveOutlook(report)?.reclaim;
+  if(!reclaim)return false;
+  const before=report.indicators.rsi.points.find(p=>p.ts===reclaim.testTs)?.value;
+  const after=report.indicators.rsi.points.find(p=>p.ts===reclaim.confirmationTs)?.value;
+  const side=reclaim.direction==="up"?"long":"short";
+  if(before===undefined||after===undefined||(side==="long"?before>=30||after<30:before<=70||after>70))return false;
+  report.terminalSetup={...setup,bias:side,contextUse:"advisory",reason:`${frame.replace("utc","")} held a swing reclaim at ${reclaim.level} and RSI14 moved from ${before.toFixed(2)} to ${after.toFixed(2)}. This is a tactical ${side} setup. Higher-timeframe trend remains visible for context.`};
+  applyGlobalDiscretionaryPlan(report,settings,true,{
+    side,family:"breakout_retest",
+    entryBasis:{kind:"reclaimed_level",timeframe:frame,price:reclaim.level,knownAt:reclaim.levelKnownAt},
+    evidence:{kind:"held_reclaim",timeframe:frame,level:reclaim.level,testTs:reclaim.testTs,completedAt:reclaim.knownAt,extreme:reclaim.protection},
+  });
+  return true;
 }
 
 /** A complete conditional scenario when an observed signal is not established.
@@ -114,6 +133,13 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     stopBasis={price:entryReaction.kind==="completed_break"&&!entryReaction.level?.reference?entryReaction.level!.price:side==="long"?source.low:source.high,timeframe:entryReaction.timeframe,anchorTs:source.ts,knownAt:entryReaction.knownAt};
     stop=round(side==="long"?Math.min(stopBasis.price-entryReaction.atrValue*.2,entry-entryReaction.atrValue*.5):Math.max(stopBasis.price+entryReaction.atrValue*.2,entry+entryReaction.atrValue*.5));
   }
+  if(evidence?.kind==="held_reclaim"){
+    const confirmed=report.candles.find(c=>candleCloseTime(c.ts,primaryTimeframe)===evidence.completedAt);
+    const volatility=report.indicators.atr.points.find(p=>p.ts===confirmed?.ts)?.value;
+    if(!volatility)return;
+    stopBasis={price:evidence.extreme,timeframe:primaryTimeframe,anchorTs:evidence.testTs,knownAt:evidence.completedAt};
+    stop=round(side==="long"?Math.min(evidence.extreme-volatility*.2,entry-volatility*.5):Math.max(evidence.extreme+volatility*.2,entry+volatility*.5));
+  }
   if(family==="vwap_reversion"){const outer=band(3,side==="long"?"lower":"upper");if(outer!==undefined&&outer>tick){stop=round(side==="long"?Math.max(tick,Math.min(outer,primaryLast.low)-primaryAtr*.2):Math.max(outer,primaryLast.high)+primaryAtr*.2);stopBasis={price:outer,timeframe:primaryTimeframe,anchorTs:vwap?.anchorTs??report.candles[0].ts,knownAt:primaryClosed};}}
   if(!(stop>0)||sign*(entry-stop)<=0)return;
   const targetSources=[...sources,...(!study&&lower?[{bars:lower.candles,timeframe:lower.timeframe}]:[]),...(report.currentMarket?.frames.map(f=>({bars:f.candles,timeframe:f.timeframe}))??[])];
@@ -124,6 +150,11 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   const unplayed=(price:number,knownAt:number)=>!targetSources.some(source=>candleLevelTouchedAfter(source.bars,source.timeframe,price,side,knownAt,cutoff));
   const horizonStart=report.candles.at(-Math.min(report.strategy.lookbackBars,report.candles.length))!.ts;
   const candidates:NonNullable<GlobalReport["discretionaryPlan"]>["targets"]=known.filter(a=>a.timeframe===primaryTimeframe&&a.anchorTs>=horizonStart&&a.kind===(side==="long"?"high":"low")&&forward(a.price)&&unplayed(a.price,a.knownAt)).map(a=>({price:a.price,timeframe:a.timeframe,anchorTs:a.anchorTs,knownAt:a.knownAt,basis:a.basis}));
+  if(evidence?.kind==="held_reclaim"){
+    const source=report.candles.find(c=>candleCloseTime(c.ts,primaryTimeframe)===evidence.completedAt);
+    const price=source&&(side==="long"?source.high:source.low);
+    if(source&&price&&forward(price)&&!candidates.some(t=>t.price===price))candidates.push({price,timeframe:primaryTimeframe,anchorTs:source.ts,knownAt:evidence.completedAt,basis:"observed_extreme"});
+  }
   for(const zone of report.horizonContext?.zones??[]){const price=side==="long"?zone.lower:zone.upper;if(zone.role===(side==="long"?"resistance":"support")&&forward(price)&&unplayed(price,zone.knownAt)&&!candidates.some(c=>c.price===price))candidates.push({price,timeframe:primaryTimeframe,anchorTs:zone.startTs,knownAt:zone.knownAt,basis:"structure_zone"});}
   // The latest primary swing extreme is a nearer objective even before a
   // multi-candle pivot confirms it. Keep its observed, unconfirmed basis.
@@ -170,7 +201,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     const primaryContact=targets[0]?globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones):undefined;
     const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&(primaryContact===undefined?single:sign*(primaryContact-a.price)>tick)).sort((a,b)=>sign*(a.price-b.price))[0];
     if(first){
-      const next=entryReaction.level?.reference==="previous-candle"
+      const next=report.terminalSetup?.primaryCloseAt!==undefined&&first.timeframe===primaryTimeframe
         ?globalCanonicalStructuralTargets(side,entryBasis.price,globalPrimaryStructuralObstacles(side,entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe),report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe,first).map(t=>({...t,timeframe:primaryTimeframe}))
         :targets.slice(0,2);
       targets.splice(0,targets.length,first,...next);

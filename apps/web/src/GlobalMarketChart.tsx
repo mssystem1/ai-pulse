@@ -16,7 +16,7 @@ import {TerminalExecutionStudies} from "./TerminalExecutionStudies";
 import {TerminalIndicatorPreview} from "./TerminalIndicatorPreview";
 import {GlobalChartClock} from "./GlobalChartClock";
 import {globalVisibleTimeCandleExtrema,globalLogicalSetupWindow,resolveGlobalChartQuote,type GlobalChartCurrentQuote,type GlobalChartQuote} from "./globalChartQuote";
-import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,globalDefaultChartLayers,globalStructureChartLayers,globalSetupStudySeries,globalSetupStudyReadings,globalStructuralScaleValues,globalStructuralWindow,globalChannelAvailability,globalFibonacciDescription,globalFrameReference,globalVwapContextLine} from "@pulse/domain";
+import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,globalDefaultChartLayers,globalStructureChartLayers,globalSetupStudySeries,globalSetupStudyReadings,globalStructuralScaleValues,globalStructuralWindow,globalChannelAvailability,globalFibonacciDescription,globalFrameReference,globalVwapContextLine,globalWaveOutlook} from "@pulse/domain";
 
 const terminalPriceForIndicator=(value:number)=>value.toLocaleString(undefined,{maximumFractionDigits:4});
 const stamp = (ts: number) => Math.floor(ts / 1000) as UTCTimestamp;
@@ -264,8 +264,11 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
     history.current=()=>showWindow(data.length,true);
     fitFib.current=()=>showWindow(globalStructuralWindow(report,true));
     fitWave.current=()=>{
-      const start=data.findIndex(candle=>candle.ts===report.waveCount.anchors[0]?.ts);
-      showWindow(start<0?globalSetupWindow(report):Math.min(data.length,data.length-start+4));
+      const wave=globalWaveOutlook(report,waveQuoteState.current);
+      const pattern=wave?.pattern;
+      const first=pattern?Math.min(pattern.upper[0].ts,pattern.lower[0].ts):wave?.reclaim?.testTs??(wave?.supportsCount?wave.anchors[0]?.ts:undefined);
+      const start=data.findIndex(candle=>candle.ts===first);
+      showWindow(start<0?globalSetupWindow(report):Math.min(data.length,data.length-start+(pattern?12:8)));
     };
     focus.current=()=>showWindow(Math.max(180,globalSetupWindow(report)));
     const chartElement=chart.chartElement(),markUserViewport=()=>{defaultWindow=false;};

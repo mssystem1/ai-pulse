@@ -52,6 +52,47 @@ function channelSegment(g: GlobalChartCoordinates, a: { x: number; y: number }, 
   return { x1: a.x + start * dx, y1: a.y + start * dy, x2: a.x + end * dx, y2: a.y + end * dy };
 }
 
+function wavePatternAnnotations(report:GlobalReport,g:GlobalChartCoordinates,outlook:NonNullable<ReturnType<typeof globalWaveOutlook>>){
+  const {pattern,reclaim}=outlook,color="#b58aff",zh=report.lang==="zh";
+  if(reclaim&&outlook.lead?.basis==="held-reclaim"){
+    const test=point(g,reclaim.testTs,reclaim.protection),confirmation=report.candles.find(c=>c.ts===reclaim.confirmationTs);
+    const close=confirmation&&point(g,confirmation.ts,confirmation.close),levelY=g.y(reclaim.level);
+    if(test&&close&&levelY!==null){
+      const hold=channelSegment(g,test,close),boundary=channelSegment(g,{x:test.x,y:levelY},{x:close.x,y:levelY});
+      if(hold&&boundary)return `<g data-wave-pattern="swing-reclaim" data-reclaim-level="${reclaim.level}"><title>${zh?"扫过摆动位并收复":"Swing sweep and completed reclaim"}</title>`+
+        line(hold.x1,hold.y1,hold.x2,hold.y2,color,1.5)+line(boundary.x1,boundary.y1,boundary.x2,boundary.y2,color,1,"3 3")+"</g>";
+    }
+  }
+  if(!pattern)return "";
+  const endX=g.x(pattern.breakout.ts);
+  const breakout=point(g,pattern.breakout.ts,pattern.breakout.close);
+  if(endX===null||!breakout)return "";
+  const rails=[pattern.upper,pattern.lower].map(anchors=>{
+    const a=point(g,anchors[0].ts,anchors[0].price),b=point(g,anchors[1].ts,anchors[1].price);
+    if(!a||!b||b.x<=a.x)return null;
+    const slope=(b.y-a.y)/(b.x-a.x);
+    return {a,b,slope,intercept:a.y-slope*a.x};
+  });
+  const [upper,lower]=rails;
+  if(!upper||!lower||upper.slope<=lower.slope)return "";
+  const apex=(lower.intercept-upper.intercept)/(upper.slope-lower.slope),end=Math.min(apex,endX);
+  const drawn=rails.flatMap(rail=>{
+    if(!rail)return [];
+    // If the breakout is after the mathematical apex, draw only the
+    // observed anchor segment. An extended rail must not cross its partner.
+    const last=end>=rail.b.x?{x:end,y:rail.intercept+end*rail.slope}:rail.b;
+    const segment=channelSegment(g,rail.a,last);
+    if(!segment)return [];
+    const anchors=[rail.a,rail.b].filter(p=>p.x>=g.left&&p.x<=g.historyEnd&&p.y>=g.top&&p.y<=g.bottom);
+    return [line(segment.x1,segment.y1,segment.x2,segment.y2,color,1.7),...anchors.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="2.5" fill="${color}"/>`)];
+  });
+  if(!drawn.length)return "";
+  if(breakout.x>=g.left&&breakout.x<=g.historyEnd&&breakout.y>=g.top&&breakout.y<=g.bottom){
+    drawn.push(`<circle cx="${breakout.x}" cy="${breakout.y}" r="3" fill="${color}"/>`);
+  }
+  return `<g data-wave-pattern="converging-range" data-wave-breakout-close="${pattern.breakout.close}"><title>${zh?"由已确认摆动构成的收敛区间":"Converging range from four confirmed swings"}</title>${drawn.join("")}</g>`;
+}
+
 /** One annotation renderer for TradingView's coordinate API and server SVG.
  * The renderer resolves IDs; it never calculates a second wave or trade plan. */
 export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoordinates, options: GlobalChartOptions = {}): string {
@@ -134,6 +175,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   }
   if (pro && options.layers?.pivots) for (const a of report.indicators.pivots) { const p = point(g, a.ts, a.price); if (a.confirmedAt !== null && p && p.x >= left && p.x <= historyEnd && visible(p.y)) svg += `<circle cx="${p.x}" cy="${p.y}" r="2.5" fill="#83a9bc"/>`; }
   const waveLabels: Array<{ x: number; y: number }> = [];
+  if(outlook?.lead)svg+=wavePatternAnnotations(report,g,outlook);
   const waveAnchors=showWaves?(outlook?(outlook.supportsCount?outlook.anchors:[]):report.waveCount.anchors):[];
   const wavePoints=waveAnchors.flatMap(a=>{const p=point(g,a.ts,a.price);return p&&p.x>=left&&p.x<=historyEnd&&visible(p.y)?[p]:[];});
   if(wavePoints.length>1)svg+=`<polyline data-wave-swings="candidate" points="${wavePoints.map(p=>`${p.x},${p.y}`).join(" ")}" fill="none" stroke="#a38ebd" stroke-width="1.2" stroke-dasharray="4 3"/>`;
@@ -165,7 +207,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
         return {path,up,gate,pending};
       }).filter(({path,gate,pending})=>pending.length&&(path.brokenAtClose||visible(gate)));
       if(forecast.length){
-        const heading=report.lang==="zh"?"条件波浪路径":"CONDITIONAL WAVE PATHS";
+        const heading=report.lang==="zh"?"条件波浪路径":"CONDITIONAL WAVE PATH";
         if(options.showScenarios===false)svg+=line(historyEnd,top,historyEnd,bottom,"#536175",1,"4 5")+text(historyEnd+9,top-9,heading,"#b58aff",9);
         else if(room>=245)svg+=text(right-8,top-9,heading,"#b58aff",9,"end");
       }
@@ -179,10 +221,11 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
         svg+=`<g data-wave-projection="${path.direction}" data-wave-gate="${path.trigger.price}" data-wave-targets="${marks.map(mark=>mark.ref.price).join(',')}"><title>${report.lang==="zh"?"条件波浪路径。时间间距仅为示意。":"Conditional wave path. Horizontal spacing does not represent target dates."}</title><polyline points="${route.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="5 4"/><polyline points="${arrow.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
         for(const [i,{ref,x,y}] of marks.entries()){
           svg+=`<g data-wave-guide="objective" data-wave-side="${path.direction}" data-wave-price="${ref.price}"><circle cx="${x}" cy="${y}" r="2.8" fill="${color}"/>`;
+          const shownAsExit=options.showScenarios!==false&&report.discretionaryPlan?.targets.some(target=>target.price===ref.price);
           const band=ref.zone?[g.y(ref.zone.upper),g.y(ref.zone.lower)]:null;
-          if(band&&visible(band[0])&&visible(band[1]))svg+=`<rect data-wave-target-zone="" x="${x-7}" y="${band[0]}" width="${right-x+5}" height="${Math.max(1,band[1]-band[0])}" fill="${color}" fill-opacity=".10"/>`;
+          if(!shownAsExit&&band&&visible(band[0])&&visible(band[1]))svg+=`<rect data-wave-target-zone="" x="${x-7}" y="${band[0]}" width="${right-x+5}" height="${Math.max(1,band[1]-band[0])}" fill="${color}" fill-opacity=".10"/>`;
           const label=ref.zone?`${globalPrice(report,ref.zone.lower)}–${globalPrice(report,ref.zone.upper)}`:globalPrice(report,ref.price);
-          if(i===0||Math.abs(y!-marks[i-1].y!)>=14)svg+=text(labelX,y!+(up?-7:12),label,color,10,"end");
+          if(!shownAsExit&&(i===0||Math.abs(y!-marks[i-1].y!)>=14))svg+=text(labelX,y!+(up?-7:12),label,color,10,"end");
           svg+="</g>";
         }
         svg+="</g>";

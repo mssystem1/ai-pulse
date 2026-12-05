@@ -5,6 +5,7 @@ import {GlobalExecutionPolicySchema} from "./globalExecution.js";
 import {GlobalScenarioSchema} from "./globalScenario.js";
 import {GlobalStrategyMixSchema,GlobalMarketEvidenceSchema} from "./globalMarketEvidence.js";
 import {previousDailyBreak} from "./previousCandleBreak.js";
+import {heldSwingReclaim} from "./heldSwingReclaim.js";
 
 const price = z.number().finite().positive();
 const time = z.number().finite().nonnegative();
@@ -141,7 +142,7 @@ export const GlobalHorizonContextSchema=z.object({
 export const GlobalDiscretionaryPlanSchema=z.object({
   version:z.enum(["discretionary-plan-v1","discretionary-plan-v2","discretionary-plan-v3","discretionary-plan-v4","discretionary-plan-v5","discretionary-plan-v6","discretionary-plan-v7","discretionary-plan-v8"]),executionPolicy:GlobalExecutionPolicySchema.optional(),side:z.enum(["long","short"]),requiresNewTestAfter:time.optional(),
   priceZones:z.object({version:z.literal("price-zones-v1"),entry:z.object({lower:price,upper:price,sourceLower:price,sourceUpper:price,sourcePrice:price}),stop:z.object({lower:price,upper:price}),targets:z.array(z.object({lower:price,upper:price})).min(1).max(3),payoffFloor:z.literal(1),payoffLimited:z.boolean(),payoffPolicy:z.literal("staged-weighted-v1").optional()}).optional(),
-  evidence:z.object({kind:z.enum(["local_reclaim","primary_reclaim"]),timeframe:z.string(),level:price,testTs:time,completedAt:time,extreme:price}).optional(),
+  evidence:z.object({kind:z.enum(["local_reclaim","primary_reclaim","held_reclaim"]),timeframe:z.string(),level:price,testTs:time,completedAt:time,extreme:price}).optional(),
   family:z.enum(["range_rotation","ema_pullback","vwap_reversion","breakout_retest","level_retest"]),objectiveTimeframe:z.string(),
   entry:price,stop:price,
   entryReaction:z.object({version:z.literal("entry-reaction-v1"),kind:z.enum(["completed_rejection","completed_sweep","completed_break"]),timeframe:z.string(),anchorTs:time,previousTs:time,knownAt:time,atrTs:time,atrKnownAt:time,atrValue:price,expiresAt:time,level:z.object({id:z.string(),kind:z.enum(["high","low"]),anchorTs:time,confirmedAt:time,knownAt:time,price,reference:z.literal("previous-candle").optional()}).optional()}).optional(),
@@ -314,7 +315,7 @@ export const GlobalReportSchema = z.object({
         else if(p.entryBasis.kind==="ema_ribbon"){const values=report.indicators.ema?.filter(e=>e.period===12||e.period===25).flatMap(e=>e.points.at(-1)?.value??[])??[];if(values.length===2)expected=band(values[0],values[1]);}
         else if(p.entryBasis.kind==="range_edge"&&report.range){const source=p.side==="long"?(p.family==="range_rotation"?report.range.lower:report.range.upper):(p.family==="range_rotation"?report.range.upper:report.range.lower);expected=band(source[0],source[1]);}
         else if(p.entryBasis.kind==="vwap_band"){const outer=report.indicators.vwap?.bands?.find(b=>b.multiple===3)?.[p.side==="long"?"lower":"upper"].at(-1)?.value;if(outer!==undefined&&outer>0)expected=band(original,outer);}
-        else if(p.entryBasis.kind!=="entry_reaction"&&p.evidence){const e=p.evidence,source=[{timeframe:report.snapshot.timeframe,candles:report.candles},...(report.entryStudy?[report.entryStudy]:[]),...(report.currentMarket?.frames??[])].find(s=>s.timeframe===e.timeframe)?.candles.find(c=>c.ts===e.testTs);if(source)expected=band(original,source.close);}
+        else if(p.entryBasis.kind!=="entry_reaction"&&p.evidence&&p.evidence.kind!=="held_reclaim"){const e=p.evidence,source=[{timeframe:report.snapshot.timeframe,candles:report.candles},...(report.entryStudy?[report.entryStudy]:[]),...(report.currentMarket?.frames??[])].find(s=>s.timeframe===e.timeframe)?.candles.find(c=>c.ts===e.testTs);if(source)expected=band(original,source.close);}
       }
       if(retained&&z)expected={lower:z.entry.sourceLower,upper:z.entry.sourceUpper};
       const policy=p.executionPolicy,entryExpected=policy?.entryRegion==="source_edge"?point(p.side==="long"?expected.lower:expected.upper):{lower:z?.entry.lower??p.entry,upper:z?.entry.upper??p.entry};
@@ -336,7 +337,7 @@ export const GlobalReportSchema = z.object({
       const p=discretionary,policy=p.executionPolicy,cutoff=Date.parse(report.snapshot.observedAt),sign=p.side==="long"?1:-1;
       if(!policy||policy.family!==p.family||policy.eventTimeframe!==p.reference.timeframe||policy.eventKnownAt>cutoff||policy.eventAfter>cutoff||policy.targetAllocations.length!==p.targets.length||!p.priceZones||p.requiresNewTestAfter!==undefined||policy.entryRegion==="source_edge"&&(p.entryBasis.kind!=="structure_zone"||p.family!=="level_retest"||policy.mode!=="passive_limit"||policy.sourceBoundary!==(p.side==="long"?p.priceZones.entry.sourceLower:p.priceZones.entry.sourceUpper))||policy.mode==="passive_limit"&&policy.entryRegion==="source_zone"&&(Math.abs(p.priceZones.entry.lower-p.priceZones.entry.sourceLower)>1e-8*Math.max(1,p.priceZones.entry.sourceLower)||Math.abs(p.priceZones.entry.upper-p.priceZones.entry.sourceUpper)>1e-8*Math.max(1,p.priceZones.entry.sourceUpper)))ctx.addIssue({code:"custom",message:"Current execution plans require their own causal policy and event clock, separate from report time"});
       const sources=[{candles:report.candles,timeframe:report.snapshot.timeframe},...(report.entryStudy?.source===report.snapshot.source?[report.entryStudy]:[]),...(report.currentMarket?.frames??[])];
-      if(!retained&&p.targets.some(t=>sign*(t.price-p.entry)<=0||!verifiedReaction&&policy?.entryRegion!=="source_edge"&&["confirmed_swing","observed_extreme","structure_zone"].includes(t.basis)&&sources.some(s=>candleLevelTouchedAfter(s.candles,s.timeframe,t.price,p.side,t.knownAt,cutoff))))ctx.addIssue({code:"custom",message:"Execution plans retain entry-relative objectives with unconsumed completed-candle sources"});
+      if(!retained&&p.targets.some(t=>sign*(t.price-p.entry)<=0||p.evidence?.kind!=="held_reclaim"&&!verifiedReaction&&policy?.entryRegion!=="source_edge"&&["confirmed_swing","observed_extreme","structure_zone"].includes(t.basis)&&sources.some(s=>candleLevelTouchedAfter(s.candles,s.timeframe,t.price,p.side,t.knownAt,cutoff))))ctx.addIssue({code:"custom",message:"Execution plans retain entry-relative objectives with unconsumed completed-candle sources"});
       if((policy?.entryRegion==="source_edge"||verifiedReaction)&&!retained){
         const levels=globalPrimaryStructuralObstacles(p.side,p.entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe);
         const first=levels[0],target=p.targets[0];
@@ -345,20 +346,37 @@ export const GlobalReportSchema = z.object({
         const primary=canonicalStructuralTargets(p,levels as StructuralObstacle[]);
         const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
         const local=entryObjective&&(primaryContact===undefined?Boolean(report.terminalSetup):sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision)?entryObjective:undefined;
-        const sameFramePriorBreak=reaction?.level?.reference==="previous-candle"&&local?.timeframe===report.snapshot.timeframe;
-        const next=sameFramePriorBreak?globalCanonicalStructuralTargets(p.side,p.entry,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe,local):primary;
+        const primaryZone=report.terminalSetup?.primaryCloseAt!==undefined&&local?.timeframe===report.snapshot.timeframe&&
+          (reaction?.level?.reference==="previous-candle"||p.priceZones?.targets[0]?.lower!==local.price||p.priceZones?.targets[0]?.upper!==local.price);
+        const next=primaryZone?globalCanonicalStructuralTargets(p.side,p.entry,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe,local):primary;
         const expected=local?[local,...next.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
         const sequenceMatches=version3&&p.targets.length>=expected.length&&expected.every((t,i)=>{
           const actual=p.targets[i];
           return actual.price===t.price&&actual.anchorTs===t.anchorTs&&actual.knownAt===t.knownAt&&actual.basis===t.basis&&actual.timeframe===t.timeframe;
         })&&p.targets.slice(expected.length).every(t=>Boolean(t.waveProjection));
-        const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&(sameFramePriorBreak||p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price):matching;
+        const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&(primaryZone||p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price):matching;
         if(!local)entryObjective=undefined;
         if(!(version2&&p.targets.length===1||version3&&p.targets.length>=1&&p.targets.length<=3&&sequenceMatches)||!matchingFirst||version2&&report.setupPolicyVersion!=="source-limits-v2"||version3&&!["source-limits-v3","source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??""))ctx.addIssue({code:"custom",message:"Structural source-edge orders retain the first active primary obstacle and up to two nearest nonoverlapping evidenced objectives"});
       }
       if(!retained&&p.targets.some(t=>t.basis==="executed_profile"&&!((report.marketEvidence??[]).some(e=>e.data.kind==="executed_profile"&&e.provenance==="executed_trades"&&e.coverage.complete&&!e.coverage.gaps.length&&e.coverage.start===t.anchorTs&&e.coverage.knownAt===t.knownAt&&[e.data.poc,e.data.val,e.data.vah].includes(t.price))||report.orderFlow&&report.orderFlow.profile.start===t.anchorTs&&report.orderFlow.profile.knownAt===t.knownAt&&[report.orderFlow.profile.poc,report.orderFlow.profile.val,report.orderFlow.profile.vah].includes(t.price))))ctx.addIssue({code:"custom",message:"Value-area objectives require their actual completed executed-profile source"});
 
 
+    }
+    if(discretionary.evidence?.kind==="held_reclaim"){
+      const p=discretionary,e=discretionary.evidence,frame=report.snapshot.timeframe,policy=p.executionPolicy;
+      const bars=report.candles.filter(c=>c.confirmed&&(candleCloseTime(c.ts,frame)??Infinity)<=e.completedAt);
+      const reclaim=heldSwingReclaim(report.indicators.pivots,bars,frame),source=bars.at(-1);
+      const atr=report.indicators.atr.points.find(point=>point.ts===source?.ts)?.value;
+      const before=report.indicators.rsi.points.find(point=>point.ts===e.testTs)?.value,after=report.indicators.rsi.points.find(point=>point.ts===source?.ts)?.value;
+      const long=p.side==="long",duration=candleTimeframeMs(frame);
+      const fixed=atr===undefined?NaN:Number((long?Math.min(e.extreme-atr*.2,e.level-atr*.5):Math.max(e.extreme+atr*.2,e.level+atr*.5)).toPrecision(12));
+      const momentum=before!==undefined&&after!==undefined&&(long?before<30&&after>=30:before>70&&after<=70);
+      if(!reclaim||!momentum||reclaim.direction!==(long?"up":"down")||reclaim.knownAt!==e.completedAt||reclaim.level!==e.level||reclaim.testTs!==e.testTs||reclaim.protection!==e.extreme||
+        e.timeframe!==frame||report.terminalSetup?.primaryCloseAt===undefined||p.family!=="breakout_retest"||p.entryBasis.kind!=="reclaimed_level"||p.entryBasis.knownAt!==reclaim.levelKnownAt||p.entry!==e.level||
+        p.stop!==fixed||p.stopBasis.price!==e.extreme||p.stopBasis.knownAt!==e.completedAt||p.stopBasis.anchorTs!==e.testTs||policy?.id!=="held-reclaim-passive-v1"||policy.mode!=="passive_limit"||
+        policy.eventKnownAt!==reclaim.knownAt||policy.eventAfter!==reclaim.knownAt||policy.expiresAt!==reclaim.knownAt+5*duration||policy.sourceBoundary!==e.level){
+        ctx.addIssue({code:"custom",message:"A tactical reclaim requires the confirmed primary sweep, held close, RSI recovery, fixed wick protection and causal limit policy"});
+      }
     }
     const r=discretionary.reference,bars=r.timeframe===report.snapshot.timeframe?report.candles:r.timeframe===report.entryStudy?.timeframe?report.entryStudy.candles:[],bar=bars.find(c=>c.ts===r.candleTs),sign=discretionary.side==="long"?1:-1;
     if(!bar||bar.close!==r.price||candleCloseTime(r.candleTs,r.timeframe)!==r.completedAt||r.completedAt>Date.parse(report.snapshot.observedAt)||discretionary.entryBasis.price!==(["discretionary-plan-v7","discretionary-plan-v8"].includes(discretionary.version)?discretionary.priceZones?.entry.sourcePrice:discretionary.entry)||discretionary.entryBasis.knownAt>Date.parse(report.snapshot.observedAt))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Conditional plan entry must retain its saved completed reference and entry basis"});
