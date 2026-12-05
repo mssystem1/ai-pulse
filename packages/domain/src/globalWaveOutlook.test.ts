@@ -51,14 +51,13 @@ test("only a completed primary close can record a wave break and a touched origi
   assert.ok(invalid.paths.every(path=>path.objectives.every(ref=>ref.basis!=="wave-extension")));
 });
 
-test("the native and exported chart renderer restores weekly labels and price guides on selection",()=>{
+test("the native and exported chart renderer shows observed weekly swing labels without projections",()=>{
   const {report,period}=fixture("1Wutc");
   report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Chart fixture."};
   const geometry={x:(ts:number)=>10+(ts-report.candles[0].ts)/period*20,y:(price:number)=>170-(price-100)*2,left:0,right:720,historyEnd:490,top:0,bottom:300};
   const svg=globalChartAnnotations(report,geometry,{layers:{waves:true}});
   assert.match(svg,/data-wave-label="swing-20"/);
-  assert.match(svg,/data-wave-guide="objective" data-wave-side="up"/);
-  assert.match(svg,/data-wave-projection="up" data-wave-gate="110" data-wave-targets="121.18,130"/);
-  assert.match(globalChartAnnotations(report,geometry,{layers:{waves:true},waveQuote:122,showScenarios:false}),/data-wave-targets="130"/);
+  assert.doesNotMatch(svg,/data-wave-(?:guide|projection)/);
+  assert.match(globalChartAnnotations(report,geometry,{layers:{waves:true},waveQuote:122,showScenarios:false}),/data-wave-label="swing-20"/);
   assert.doesNotMatch(globalChartAnnotations(report,geometry,{layers:{waves:false}}),/data-wave-(?:label|guide|projection)/);
 });

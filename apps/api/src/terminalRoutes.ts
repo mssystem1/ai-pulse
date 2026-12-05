@@ -18,6 +18,7 @@ import { executionPublicClient } from "./onchainDiscovery.js";
 import type { ExecutionNetwork } from "./executionContracts.js";
 import { isKvUnavailableError, isTransientConnectivityError } from "./resilientKv.js";
 import { indicatorAssistSystemPrompt, indicatorAssistUserPrompt, parseIndicatorAssistResponse, type IndicatorAssistRequest } from "./terminalIndicatorAssist.js";
+import {createTerminalGrokSetup} from "./terminalGrokSetup.js";
 
 const durationSchema = z.enum(["24h", "7d", "30d"]);
 const marketSchema = z.object({ instId: z.string().regex(/^[A-Z0-9]{2,20}-(USDT|USDC|USD)$/), timeframe: z.enum(["15m", "1H", "4H", "1D", "1W", "1Dutc", "1Wutc"]) });
@@ -48,6 +49,7 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
   let runtime: TerminalRuntime | null = null, reason: string | undefined;
   if (cfg.FEATURE_TRADING_TERMINAL) { try { runtime = new TerminalRuntime(cfg, dependencies); registerTerminalRuntime(runtime); } catch { reason = "Durable Terminal storage is not ready. Purchases are unavailable."; } }
   const publicRouter = Router(), beforePayment = Router(), afterPayment = Router();
+  const reviewSetup=createTerminalGrokSetup(cfg);
   const payments = runtime ? new TerminalPayments(runtime.store, runtime.now, undefined, dependencies.observePassGrant) : null;
   publicRouter.get("/v1/terminal/catalog", (_req, res) => {
     // Read the existing connection circuit; never probe Redis for a public catalog.
@@ -101,12 +103,32 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
   beforePayment.use("/v1/terminal/history",active);
   if(runtime)beforePayment.use(createTerminalHistoryRoutes(runtime,dependencies.history));
   if(runtime)beforePayment.use(createTerminalIndicatorRoutes(runtime));
-  beforePayment.get("/v1/terminal/market", active, asyncRoute(async (req, res) => {
+  const market=asyncRoute(async (req, res) => {
     const parsed = marketSchema.extend({lang:z.enum(["en","zh"]).optional()}).strict().safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: "Choose one supported market and timeframe", code: "terminal_market_input" });
     const input = parsed.data;
+    const owner:string=res.locals.terminalOwner,requested=req.method==="POST";
+    if(requested&&!cfg.XAI_API_KEY)return res.status(503).json({error:"Grok setup review is not configured."});
     let snapshot: TerminalMarketSnapshot;
-    try { snapshot = await runtime!.ownerSnapshot(res.locals.terminalOwner, input.instId, input.timeframe); }
+    try {
+      const raw=await runtime!.snapshot(input.instId,input.timeframe);
+      let reviewed:TerminalMarketSnapshot;
+      let allowanceReached=false;
+      try{
+        reviewed=await reviewSetup(owner,raw,requested,async()=>{
+          const day=new Date(runtime!.now()).toISOString().slice(0,10);
+          await runtime!.store.mutate(owner,value=>{
+            if(value.aiUsage.day!==day)value.aiUsage={day,count:0};
+            if(value.aiUsage.count>=cfg.TERMINAL_AI_QUESTIONS_PER_DAY){allowanceReached=true;throw new Error("Daily Terminal AI allowance reached");}
+            value.aiUsage.count++;
+          });
+        });
+      }catch(error){
+        if(isKvUnavailableError(error))throw error;
+        return res.status(allowanceReached?429:503).json({error:allowanceReached?"Daily Terminal AI allowance reached.":"Grok setup review could not finish. The technical assessment is still available."});
+      }
+      snapshot=await runtime!.bindOwnerSnapshot(owner,reviewed);
+    }
     catch (error) {
       if (error instanceof GlobalScenarioHistoryUnavailableError) return res.status(409).json({ error: error.message, code: "terminal_scenario_history_unavailable" });
       if (error instanceof TerminalMarketSourceUnavailableError) {
@@ -158,7 +180,9 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
     const evidenceSnapshotId = `tes_${createHash("sha256").update(JSON.stringify(evidence)).digest("hex").slice(0, 32)}`;
     await runtime!.store.storage.write(runtime!.store.key("evidence", `${res.locals.terminalOwner}:${evidenceSnapshotId}`), evidence, 3600);
     return res.json({ ...snapshot, setupVersionId: version, evidenceSnapshotId });
-  }));
+  });
+  beforePayment.get("/v1/terminal/market",active,market);
+  beforePayment.post("/v1/terminal/market",active,market);
   beforePayment.post("/v1/terminal/watches", active, asyncRoute(async (req, res) => { const input = marketSchema.extend({ setupVersionId: z.string().regex(/^gsr_[\da-f]{32}$/), telegram: z.boolean().default(false) }).strict().parse(req.body); try { await runtime!.createWatch(res.locals.terminalOwner, input); return res.status(201).json(await runtime!.workspace(res.locals.terminalOwner)); } catch (error) { return res.status(409).json({ error: error instanceof Error ? error.message : "Setup cannot be followed" }); } }));
   beforePayment.post("/v1/terminal/radars", active, asyncRoute(async (req, res) => {
     const input = marketSchema.extend({ requestId: requestIdSchema.optional(), detector: z.enum(["sweep_reclaim", "breakout_acceptance", "breakout_failure"]), boundary: positive, side: z.enum(["above", "below"]), tolerance: z.number().finite().min(0).max(1e9), expiresAt: iso, telegram: z.boolean().default(false) }).strict().parse(req.body);

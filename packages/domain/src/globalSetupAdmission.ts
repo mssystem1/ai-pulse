@@ -1,5 +1,6 @@
 import type {GlobalReport} from "@pulse/schemas";
 import {globalOpposingEntryZones,globalTargetReference} from "./globalPriceZones.js";
+import {terminalRecoveryEvidence,terminalRejectedResistance} from "./terminalRecovery.js";
 
 /** Geometry is a prerequisite for following an entry, not order authorization.
  * Staged v4 exits require 1R of planned allocated payoff; earlier saved plans
@@ -33,14 +34,31 @@ export function globalSetupAdmission(report:GlobalReport){
  if(overlap){blockers.push("opposing_zone_overlap");reasons.push("The entry area overlaps primary-timeframe opposition. A price retest alone does not remove that opposing zone.");}
  const quote=report.currentMarket?.quote;
  const quoteCutoff=d?.entryReaction?cutoff:cutoff+5000;
- const primaryTerminalEntry=report.terminalSetup?.primaryCloseAt!==undefined&&!report.terminalSetup.retainedWeekly&&report.scenario?.state!=="entry_observed";
+ const primaryTerminalEntry=report.terminalSetup?.primaryCloseAt!==undefined&&report.scenario?.state!=="entry_observed";
  const observesTargetBeforeEntry=primaryTerminalEntry||!["structural-edge-passive-v2","structural-edge-passive-v3","entry-reaction-passive-v1"].includes(d?.executionPolicy?.id??"");
- const reachedByQuote=quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=cutoff+5000&&quote.ts>=cutoff-60000&&sign*(quote.price-target!)>=0;
+ const freshQuote=quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=cutoff+5000&&quote.ts>=cutoff-60000;
+ const reachedByQuote=freshQuote&&sign*(quote.price-target!)>=0;
  const reclaim=d?.evidence?.kind==="held_reclaim"?d.evidence:undefined;
  const reachedAfterReclaim=reclaim&&report.currentMarket&&report.candles.some(c=>c.confirmed&&c.ts>=reclaim.completedAt&&sign*((sign===1?c.high:c.low)-target!)>=0);
  if(d&&observesTargetBeforeEntry&&valid&&(!reclaim||report.scenario?.state!=="entry_observed")&&(reachedByQuote||reachedAfterReclaim)){
    blockers.push("objective_already_reached");
    reasons.push(reachedAfterReclaim?"Price reached the first target area after the completed reclaim. The saved levels are available for review.":"The current quote has already reached or passed this plan's first target area. The saved entry and targets are available for review.");
+ }
+ if(d?.side==="short"&&primaryTerminalEntry&&report.currentMarket&&valid){
+   const recovery=terminalRecoveryEvidence(report),atr=report.indicators.atr.points.at(-1)?.value;
+   const distance=freshQuote&&atr?Math.max(0,zone!.lower-quote.price)/atr:0;
+   if(distance>1.5){
+     blockers.push("distant_short");
+     reasons.push(`The short entry is ${distance.toFixed(2)} ATR above the current quote. Review that resistance if price returns and the selected timeframe rejects it.`);
+   }
+   if((recovery.watch||distance>1.5||reachedByQuote)&&!terminalRejectedResistance(report,d.entry,recovery.reclaim?.knownAt)){
+     blockers.push("recovery_priority");
+     reasons.push("Recovery takes priority here. A long needs a defended reclaim or pullback with room to resistance. A fresh short needs a completed rejection at a known resistance area.");
+   }
+ }
+ if(d?.side==="long"&&d.entryReaction&&primaryTerminalEntry&&freshQuote&&valid&&report.terminalSetup?.contextUse==="advisory"&&quote.price<zone!.lower){
+   blockers.push("passive_entry_passed");
+   reasons.push("The current quote has passed the passive buy entry. A new entry needs a supported retest at a level below the current quote.");
  }
  if(d&&valid&&quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=quoteCutoff&&quote.ts>=cutoff-60000&&sign*(quote.price-stop!)<=0){blockers.push("stop_already_breached");reasons.push("The current quote has reached or passed this plan's fixed hard stop. This saved opportunity supplies no new entry; a new supported setup is required. This does not assert an exchange fill or cancel an exchange order.");}
  const ended=report.scenario&&["invalidated","expired","completed","entry_observed"].includes(report.scenario.state);

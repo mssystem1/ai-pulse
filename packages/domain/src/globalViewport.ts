@@ -3,7 +3,6 @@ import type {GlobalChartLayers} from "./globalChart.js";
 import {globalChannelBounds} from "./globalChannels.js";
 import {globalFrameReference} from "./globalContext.js";
 import {globalSetupStudySeries} from "./globalSetupStudies.js";
-import {globalWaveOutlook} from "./globalWaveOutlook.js";
 
 export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean;waves?:boolean};
 export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
@@ -37,7 +36,7 @@ export function globalStructuralWindow(report:GlobalReport,fitFib=false){
   return Math.min(count,fitFib?count:260,Math.max(minimum,needed));
 }
 /** Shared with the native chart: an enabled rail participates in autoscale. */
-export function globalStructuralScaleValues(report:GlobalReport,start:number,layers:GlobalStructuralLayers,end=Infinity,waveQuote?:number){
+export function globalStructuralScaleValues(report:GlobalReport,start:number,layers:GlobalStructuralLayers,end=Infinity){
   const last=report.candles.at(-1);if(!last)return [];
   const values:number[]=[];
   const prices=report.candles.filter(c=>c.ts>=start&&c.ts<=end).flatMap(c=>[c.low,c.high]),planned=report.discretionaryPlan;
@@ -54,10 +53,6 @@ export function globalStructuralScaleValues(report:GlobalReport,start:number,lay
   }
   if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start&&p.ts<=end&&p.value>0).map(p=>p.value));
   if(layers.fibonacci){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
-  if(layers.waves&&report.terminalSetup&&last.ts>=start&&last.ts<=end){
-    const path=globalWaveOutlook(report,waveQuote)?.lead?.path;
-    if(path?.objectives.length)values.push(path.trigger.price,...path.objectives.flatMap(ref=>ref.zone?[ref.zone.lower,ref.zone.upper]:[ref.price]));
-  }
   return values;
 }
 export function globalFibonacciDescription(report:GlobalReport):string[]{

@@ -18,3 +18,4 @@ export * from "./globalScenarioLifecycle.js";
 export * from "./terminalMarket.js";
 export * from "./terminalRadar.js";
 export * from "./terminalSessionProfile.js";
+export {terminalSetupCandidates} from "./globalDiscretionaryPlan.js";

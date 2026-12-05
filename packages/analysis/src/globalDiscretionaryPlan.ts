@@ -1,17 +1,18 @@
-import {globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
+import {globalContextRelation,globalContextRequired,globalSetupAdmission,globalWaveOutlook,terminalRecoveryEvidence} from "@pulse/domain";
 import type {GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 import {applyGlobalStrategyMix,globalStrategyMixObjectives} from "./globalStrategyMix.js";
-import {candleCloseTime,candleLevelTouchedAfter,globalPrimaryTargetFirstContact,globalCanonicalStructuralTargets,globalPrimaryStructuralObstacles,type GlobalReport} from "@pulse/schemas";
+import {candleCloseTime,candleLevelTouchedAfter,globalPrimaryTargetFirstContact,globalCanonicalStructuralTargets,globalPrimaryStructuralObstacles,GlobalReportSchema,heldSwingReclaim,type GlobalReport} from "@pulse/schemas";
 import {globalTwoSidedStructureChoices,selectGlobalSetupContext} from "./globalSetupContext.js";
 import {applyGlobalPriceZones} from "./globalPriceZones.js";
 import {globalEntryStudyObstacles,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {globalEntryReactions,type GlobalEntryReaction} from "./globalEntryReaction.js";
-import {terminalEntryDistanceReason,terminalSetupBlocker,terminalSetupDirection} from "./globalTerminalSetup.js";
+import {terminalEntryDistanceReason,terminalMissingPrimaryReason,terminalSetupBlocker,terminalSetupDirection} from "./globalTerminalSetup.js";
 
 type Choice=Pick<NonNullable<GlobalReport["discretionaryPlan"]>,"side"|"family"|"entryBasis"|"evidence"|"entryReaction">;
 const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level_retest",entryBasis:{kind:"entry_reaction",timeframe:r.timeframe,knownAt:r.knownAt,price:r.entry},entryReaction:{version:"entry-reaction-v1",kind:r.kind,timeframe:r.timeframe,anchorTs:r.anchorTs,previousTs:r.previousTs,knownAt:r.knownAt,atrTs:r.atr.ts,atrKnownAt:r.atr.knownAt,atrValue:r.atr.value,expiresAt:r.expiresAt,...(r.level?{level:r.level}:{})}});
 
 export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
+  if(applyRecoveryPullback(report,settings))return;
   if(applyHeldReclaimPlan(report,settings))return;
   applyGlobalDiscretionaryPlan(report,settings);
   if(!report.terminalSetup||report.terminalSetup.rejection||(report.snapshot.timeframe==="1Wutc"&&report.terminalSetup.primaryCloseAt===undefined))return;
@@ -35,16 +36,71 @@ export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Par
   }
 }
 
+/** Produce a short list of independently qualified plans from the primary
+ * close. The model can select an ID or decline the evidence. */
+export function terminalSetupCandidates(report:GlobalReport){
+  const setup=report.terminalSetup,primaryCloseAt=setup?.primaryCloseAt;
+  if(!setup||primaryCloseAt===undefined||report.scenario?.state==="entry_observed")return [];
+  const candidates:GlobalReport[]=[];
+  const add=(candidate:GlobalReport)=>{
+    const plan=candidate.discretionaryPlan;
+    if(!plan||!globalSetupAdmission(candidate).geometryEligible||!GlobalReportSchema.safeParse(candidate).success)return false;
+    if(!plan.executionPolicy||plan.executionPolicy.expiresAt<=Date.parse(candidate.snapshot.observedAt))return false;
+    if(globalContextRequired(candidate)&&["opposing","unavailable"].includes(globalContextRelation(candidate,plan.side)))return false;
+    if(candidates.some(c=>c.discretionaryPlan?.side===plan.side&&c.discretionaryPlan.entry===plan.entry))return false;
+    candidates.push(candidate);
+    return true;
+  };
+  add(report);
+  if(setup.rejection===terminalMissingPrimaryReason)return candidates;
+  const close=new Date(primaryCloseAt).toISOString(),frame=report.snapshot.timeframe;
+  const primary:GlobalReport={...report,snapshot:{...report.snapshot,observedAt:close},
+    entryStudy:{timeframe:frame,source:report.snapshot.source,observedAt:close,status:"available",candles:report.candles,pivots:report.indicators.pivots,atr:report.indicators.atr.points},
+    currentMarket:undefined,orderFlow:undefined,scenario:undefined};
+  for(const side of ["long","short"] as const){
+    if(candidates.some(c=>c.discretionaryPlan?.side===side))continue;
+    if(setup.contextUse!=="advisory"&&terminalSetupDirection(report)&&terminalSetupDirection(report)!==side)continue;
+    for(const reaction of globalEntryReactions(primary).filter(r=>r.side===side)){
+      const candidate={...primary,terminalSetup:{...setup,bias:side,rejection:undefined,reason:`Completed ${frame.replace("utc","")} price reaction at a sourced level.`}};
+      applyGlobalDiscretionaryPlan(candidate,{},true,reactionChoice(reaction));
+      if(terminalSetupBlocker(candidate))continue;
+      Object.assign(candidate,{snapshot:report.snapshot,entryStudy:report.entryStudy,currentMarket:report.currentMarket,orderFlow:report.orderFlow});
+      if(!terminalSetupBlocker(candidate)&&add(candidate))break;
+    }
+  }
+  return candidates;
+}
+
+function applyRecoveryPullback(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
+  const setup=report.terminalSetup;
+  if(setup?.primaryCloseAt===undefined||setup.rejection===terminalMissingPrimaryReason)return false;
+  const {reclaim}=terminalRecoveryEvidence(report);
+  if(!reclaim)return false;
+  for(const reaction of globalEntryReactions(report)){
+    if(reaction.side!=="long"||reaction.kind!=="completed_rejection"||reaction.knownAt<=reclaim.knownAt||reaction.stop<=reclaim.level)continue;
+    const candidate=structuredClone(report);
+    candidate.terminalSetup={...setup,bias:"long",contextUse:"advisory",rejection:undefined,reason:`Price held its reclaim of ${reclaim.level} and completed a higher-low pullback. The long uses the newer pullback's entry, wick protection and nearest resistance.`};
+    applyGlobalDiscretionaryPlan(candidate,settings,true,reactionChoice(reaction));
+    if(!candidate.discretionaryPlan||terminalSetupBlocker(candidate))continue;
+    report.terminalSetup=candidate.terminalSetup;
+    report.discretionaryPlan=candidate.discretionaryPlan;
+    report.strategyMix=candidate.strategyMix;
+    report.setupPolicyVersion=candidate.setupPolicyVersion;
+    return true;
+  }
+  return false;
+}
+
 function applyHeldReclaimPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
   const setup=report.terminalSetup,frame=report.snapshot.timeframe;
-  if(setup?.primaryCloseAt===undefined||setup.rejection||!["15m","1H","4H","1Dutc"].includes(frame))return false;
-  const reclaim=globalWaveOutlook(report)?.reclaim;
+  if(setup?.primaryCloseAt===undefined||setup.rejection===terminalMissingPrimaryReason||!["15m","1H","4H","1Dutc","1Wutc"].includes(frame))return false;
+  const reclaim=heldSwingReclaim(report.indicators.pivots,report.candles,frame);
   if(!reclaim)return false;
   const before=report.indicators.rsi.points.find(p=>p.ts===reclaim.testTs)?.value;
   const after=report.indicators.rsi.points.find(p=>p.ts===reclaim.confirmationTs)?.value;
   const side=reclaim.direction==="up"?"long":"short";
   if(before===undefined||after===undefined||(side==="long"?before>=30||after<30:before<=70||after>70))return false;
-  report.terminalSetup={...setup,bias:side,contextUse:"advisory",reason:`${frame.replace("utc","")} held a swing reclaim at ${reclaim.level} and RSI14 moved from ${before.toFixed(2)} to ${after.toFixed(2)}. This is a tactical ${side} setup. Higher-timeframe trend remains visible for context.`};
+  report.terminalSetup={...setup,bias:side,contextUse:"advisory",rejection:undefined,reason:`${frame.replace("utc","")} held a swing reclaim at ${reclaim.level} and RSI14 moved from ${before.toFixed(2)} to ${after.toFixed(2)}. This is a tactical ${side} setup. Higher-timeframe trend remains visible for context.`};
   applyGlobalDiscretionaryPlan(report,settings,true,{
     side,family:"breakout_retest",
     entryBasis:{kind:"reclaimed_level",timeframe:frame,price:reclaim.level,knownAt:reclaim.levelKnownAt},

@@ -11,7 +11,7 @@ import {globalPriceStructures,globalPriceRange} from "./globalStructures.js";
 import {globalSetupEmas,globalSetupVwap,globalHorizonVwap} from "./globalSetupStudies.js";
 import {applyGlobalHorizonContext} from "./globalHorizonContext.js";
 import {applyGlobalDiscretionaryPlan,applyTerminalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
-import {finishTerminalSetup,terminalSetupContext} from "./globalTerminalSetup.js";
+import {finishTerminalSetup,terminalMissingPrimaryReason,terminalSetupContext} from "./globalTerminalSetup.js";
 
 export const GLOBAL_HISTORY_LIMIT = 520;
 /** Preparation consumes completed candles and their identity, never a live
@@ -345,7 +345,7 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   if(input.marketEvidence)report.marketEvidence=structuredClone(primaryCloseAt===null?input.marketEvidence:input.marketEvidence.filter(e=>e.coverage.knownAt<=primaryCloseAt&&e.coverage.capturedAt<=primaryCloseAt));
   if(input.terminal)report.terminalSetup=terminalSetupContext(report,primaryCloseAt);
   const expectedClose=primaryCloseAt===null?null:candleCloseTime(primaryCloseAt,market.bar);
-  if(report.terminalSetup&&expectedClose!==null&&cutoff>expectedClose+60_000)report.terminalSetup.rejection="The latest primary candle is missing from the market feed.";
+  if(report.terminalSetup&&expectedClose!==null&&cutoff>expectedClose+60_000)report.terminalSetup.rejection=terminalMissingPrimaryReason;
   if(input.terminal)applyTerminalDiscretionaryPlan(report,input.executionSettings);
   else applyGlobalDiscretionaryPlan(report,input.executionSettings);
   finishTerminalSetup(report);

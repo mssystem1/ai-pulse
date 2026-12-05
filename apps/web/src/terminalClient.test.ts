@@ -118,8 +118,8 @@ test("staged reaction references show saved partial exits, weighted R and fixed-
   const breaking=structuredClone(report);breaking.discretionaryPlan!.entryReaction!.kind="completed_break";
   breaking.discretionaryPlan!.entryReaction!.level={id:"swing-low",kind:"low",anchorTs:4,confirmedAt:5,knownAt:6,price:100};
   const breakLines=terminalSetupReferences(breaking).lines.join(" ");
-  assert.match(breakLines,/completed 1D close broke the confirmed swing low at 100/);
-  assert.match(breakLines,/passive limit retests that boundary/);
+  assert.match(breakLines,/completed 1D candle closed beyond the confirmed swing low at 100/);
+  assert.match(breakLines,/passive limit is priced at that retest/);
   assert.doesNotMatch(breakLines,/body edge|source candle wick/);
 });
 

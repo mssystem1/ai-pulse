@@ -159,7 +159,12 @@ export class TerminalRuntime {
     const scope=this.scenarioScope(owner);
     const workspace=snapshot.timeframe==="1Wutc"&&snapshot.report.terminalSetup?await this.store.get(owner):null;
     const restored=workspace?await retainTerminalWeeklySetup(scope,snapshot.report,workspace,this.scenarios,this.deps.weeklyHistoryCandles):null;
-    if(restored)snapshot.report=restored;
+    const activeSaved=restored?.scenario?.state==="entry_observed"||restored?.scenario?.outcome?.kind==="ambiguous_bar";
+    const recoveryLong=restored?.discretionaryPlan?.side==="short"&&snapshot.report.discretionaryPlan?.side==="long"&&globalSetupAdmission(snapshot.report).geometryEligible;
+    if(restored&&(activeSaved||(!snapshot.setupReview?.model&&!recoveryLong))){
+      snapshot.report=restored;
+      delete snapshot.setupReview;
+    }
     else{
       await this.seedWatchedScenario(owner, snapshot);
       await this.scenarios.applyToReport(scope, snapshot.report, (report, definition) =>

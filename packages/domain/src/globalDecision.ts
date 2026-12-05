@@ -19,10 +19,11 @@ export function globalDecision(report:GlobalReport) {
   const trigger=report.levels.find(l=>l.id===p.triggerLevelId)?.price,boundary=report.levels.find(l=>l.id===p.invalidationLevelId)?.price;
   const targets=p.targetIds.flatMap(id=>report.levels.find(l=>l.id===id)??[]),side=report.discretionaryPlan?.side??p.side,verb=side==="short"?zh?"卖出":"sell":zh?"买入":"buy";
   const eligibility=globalEligibility(report),relation=globalContextRelation(report,side),contextBlocks=globalContextRequired(report)&&["opposing","unavailable"].includes(relation);
-  const qualified=!report.terminalSetup?.rejection&&eligibility==="technical_valid"&&!p.blockers.includes("entry_price")&&!contextBlocks;
+  const admission=report.discretionaryPlan?globalSetupAdmission(report):null;
+  const qualified=!report.terminalSetup?.rejection&&(!report.terminalSetup||!admission||admission.geometryEligible&&p.side===side)&&eligibility==="technical_valid"&&!p.blockers.includes("entry_price")&&!contextBlocks;
   const currentAction=qualified?side==="long"?"BUY":"SELL":"WAIT";
   const limitPolicy=report.discretionaryPlan?.executionPolicy;
-  const limitPlanReady=Boolean(limitPolicy?.mode==="passive_limit"&&!contextBlocks&&limitPolicy.expiresAt>Date.parse(report.snapshot.observedAt)&&globalSetupAdmission(report).geometryEligible);
+  const limitPlanReady=Boolean(limitPolicy?.mode==="passive_limit"&&!contextBlocks&&limitPolicy.expiresAt>Date.parse(report.snapshot.observedAt)&&admission?.geometryEligible);
   const row=globalPrimaryFrame(report),path=report.paths.find(path=>path.id===(report.setupSelection?.pathId??p.pathId))??report.paths.find(path=>path.role==="main"),last=report.snapshot.price;
   const marketTrigger=report.levels.find(l=>l.id===path?.triggerLevelId)?.price,marketTargets=path?.targetIds.flatMap(id=>report.levels.find(l=>l.id===id)??[])??[];
   let marketView=zh?"方向混合":"Mixed market";

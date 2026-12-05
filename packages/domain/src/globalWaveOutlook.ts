@@ -1,4 +1,5 @@
 import {candleCloseTime,heldSwingReclaim,type GlobalAnchor,type GlobalReport} from "@pulse/schemas";
+import {terminalRecoveryEvidence} from "./terminalRecovery.js";
 
 type Direction = "up" | "down";
 type ProjectionBasis="wave-extension"|"range-height"|"equal-legs";
@@ -65,7 +66,7 @@ export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
   const candleByTime=new Map(candles.map(c=>[c.ts,c]));
   const known=(a:GlobalAnchor)=>a.confirmedAt!==null&&candleByTime.has(a.ts)&&candleByTime.has(a.confirmedAt)&&(candleCloseTime(a.confirmedAt,frame)??Infinity)<=cutoff;
   const pivots=report.indicators.pivots.filter(known).sort((a,b)=>a.ts-b.ts);
-  const reclaim=heldSwingReclaim(pivots,candles,frame);
+  const reclaim=heldSwingReclaim(pivots,candles,frame)??(report.terminalSetup?terminalRecoveryEvidence(report).reclaim:null);
   const wave=report.waveCount;
   const anchors=wave.status==="candidate"&&wave.anchors.length>=3&&wave.anchors.every(known)?wave.anchors:[];
   const origin=anchors[0],one=anchors.find(a=>a.label==="1"),two=anchors.find(a=>a.label==="2"),b=anchors.find(a=>a.label==="B"),c=anchors.find(a=>a.label?.startsWith("C"));
@@ -139,7 +140,7 @@ export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
     );
     return {...selected,trigger:{price:reclaim.level,ts:reclaim.testTs,basis:"confirmed-swing" as const},
       brokenAtClose:true,objectives:references.filter(stillAhead),passedObjectives:references.filter(ref=>!stillAhead(ref))};
-  })():selected;
+  })():selected&&reclaim?.direction==="up"?{...selected,trigger:{price:reclaim.level,ts:reclaim.testTs,basis:"confirmed-swing" as const},brokenAtClose:true}:selected;
   const supportsCount=Boolean(path&&countValid&&path.direction===direction);
   const opposing=paths.find(candidate=>candidate.direction!==leadDirection&&(candidate.direction==="up"?candidate.trigger.price>last.close:candidate.trigger.price<last.close));
   const lead=path?{path,basis:reclaim?"held-reclaim" as const:structuralDirection||fallback?"structure" as const:"elliott" as const,

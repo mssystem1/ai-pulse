@@ -27,7 +27,7 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
   };
   return <section className="terminal-wave-outlook" aria-label={tr("Wave hypotheses","波浪假设")} data-wave-outlook={report.snapshot.timeframe}>
     <div className="terminal-wave-heading"><div><strong>{tr("Wave hypotheses","波浪假设")} · {frame}</strong><small>{phase}</small></div>
-      {lead&&(outlook.pattern||reclaim||outlook.supportsCount||lead.path.objectives.length>0)&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
+      {lead&&(outlook.pattern||reclaim||outlook.supportsCount)&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
     {outlook.pattern&&<small>{tr(`Converging range from four confirmed swings. Breakout candle closed at ${price(outlook.pattern.breakout.close)}.`,`收敛区间由四个已确认的摆动位形成。突破 K 线收于 ${price(outlook.pattern.breakout.close)}。`)}</small>}
     <div className="terminal-wave-paths">
       {lead?[lead.path].map(path=>{
@@ -49,7 +49,6 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
         </div>;
       }):<small>{tr("Completed candles do not support a directional projection yet.","已收盘 K 线暂不支持单方向投影。")}</small>}
     </div>
-    {lead&&lead.path.objectives.length>0&&<small className="global-control-hint">{tr("The dashed line shows the order of price references. Horizontal spacing is illustrative.","虚线表示价格参考位的顺序，水平间距为示意。")}</small>}
     {(lead?.invalidation||outlook.volumeRatio!==null||outlook.rsi!==null)&&<p className="global-control-hint">
       {lead?.invalidation&&<span>{tr("Hypothesis invalidation","波浪假设失效位")} <strong>{price(lead.invalidation.price)}</strong>. </span>}
       {outlook.rsi!==null&&(outlook.rsi<30||outlook.priorRsi!==null&&outlook.priorRsi<30)&&<span>{tr(`Completed-candle RSI14 ${outlook.rsi.toFixed(2)}.`,`已收盘 RSI14 为 ${outlook.rsi.toFixed(2)}。`)} </span>}

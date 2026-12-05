@@ -11,6 +11,7 @@ const clearsNativeQuoteLabel=(y:number,options:GlobalChartOptions)=>(options.pri
  * Reserving this gutter never moves a trade price or changes the scale. */
 export function globalTradePriceBadgeYs(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions={}){
   const card=selectedCard(report,options),p=card?.plan,labeled:number[]=[];
+  if(report.terminalSetup&&globalSetupAdmission(report).blockers.includes("recovery_priority"))return labeled;
   if(!card||!p?.referenceEntry||p.referenceStop===null)return labeled;
   for(const price of [card.side==="long"?p.referenceEntry[1]:p.referenceEntry[0],p.referenceStop,...card.targets.map(t=>t.price)]){
     const y=g.y(price);if(y!==null&&y>=g.top&&y<=g.bottom&&clearsNativeQuoteLabel(y,options)&&labeled.every(prior=>Math.abs(prior-y)>=17))labeled.push(y);
@@ -31,7 +32,9 @@ function ledgerGap(top:number,bottom:number,height:number,occupied:Array<{top:nu
 export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions){
   if(report.terminalSetup?.rejection)return "";
   const cards=globalTradeCards(report),card=selectedCard(report,options);
-  const zh=report.lang==="zh",tracking=report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed",blocked=Boolean(report.discretionaryPlan)&&!globalSetupAdmission(report).geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
+  const admission=globalSetupAdmission(report);
+  if(report.terminalSetup&&admission.blockers.includes("recovery_priority"))return "";
+  const zh=report.lang==="zh",tracking=report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed",blocked=Boolean(report.discretionaryPlan)&&!admission.geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
   const txt=(x:number,y:number,s:unknown,color="#c9d8e9",size=10,anchor="start")=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="${size}">${escape(s)}</text>`;
   const p=card?.plan;
   if(!card||!p?.referenceEntry||p.referenceStop===null){
@@ -49,7 +52,7 @@ export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordina
   // invents an unsupported pullback/rebound forecast, even with a dashed line.
   const projectionColor=card.side==="long"?"#53dabb":"#f0738c";
   const projection=[{x:g.historyEnd+future*.18,y:g.y(entry)},...card.targets.map((t,i)=>({x:g.historyEnd+future*(.43+i*.19),y:g.y(t.price)}))].filter((p):p is {x:number;y:number}=>p.y!==null&&p.y>=g.top&&p.y<=g.bottom);
-  if(card.confirmed&&options.showScenarios!==false&&projection.length>=2){
+  if(!report.terminalSetup&&card.confirmed&&options.showScenarios!==false&&projection.length>=2){
     const end=projection.at(-1)!,prior=projection.at(-2)!,angle=Math.atan2(end.y-prior.y,end.x-prior.x);
     const arrow=[end,{x:end.x-10*Math.cos(angle)+4*Math.sin(angle),y:end.y-10*Math.sin(angle)-4*Math.cos(angle)},{x:end.x-10*Math.cos(angle)-4*Math.sin(angle),y:end.y-10*Math.sin(angle)+4*Math.cos(angle)}];
     svg+=`<g data-scenario-projection="conditional" data-projection-origin="entry" data-projection-side="${card.side}" data-projection-path="${escape(card.pathId)}"><path d="${projection.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' ')}" fill="none" stroke="${projectionColor}" stroke-width="2.3" stroke-dasharray="7 5"/><polygon points="${arrow.map(p=>`${p.x},${p.y}`).join(' ')}" fill="${projectionColor}"/>${txt(g.historyEnd+12,g.top+24,zh?"仅入场后 · 时间为示意":"ONLY AFTER ENTRY · TIMING SCHEMATIC",projectionColor,8)}</g>`;

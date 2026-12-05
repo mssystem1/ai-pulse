@@ -6,6 +6,7 @@ type Setup=NonNullable<GlobalReport["terminalSetup"]>;
 const contextFrames:Record<string,string[]>={"15m":["1H","4H"],"1H":["4H","1Dutc"],"4H":["1Dutc","1Wutc"],"1Dutc":["1Wutc"]};
 const label=(frame:string)=>frame.replace(/utc$/,"");
 export const terminalEntryDistanceReason="The available entry is more than 1.5 primary ATR from the latest price.";
+export const terminalMissingPrimaryReason="The latest primary candle is missing from the market feed.";
 
 /** Direction is determined before pricing. Mixed structure still has a
  * directional backdrop when price and the higher-frame trend agree. */

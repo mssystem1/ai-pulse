@@ -110,7 +110,7 @@ test("new Terminal setups use the matching completed OHLCV candle across all hor
       assert.equal(down.brokenAtClose,false);
       assert.deepEqual(down.passedObjectives.map(ref=>ref.price),[57_809.4,56_555,53_269]);
       assert.deepEqual(down.objectives.map(ref=>ref.price),[48_934.8,41_241.7,39_566.8]);
-      assert.match(globalReportChartSvg(report,{layers:{waves:true},waveQuote:liveQuote})!,/data-wave-projection="down" data-wave-gate="60000" data-wave-targets="48934.8,41241.7,39566.8"/);
+      assert.doesNotMatch(globalReportChartSvg(report,{layers:{waves:true},waveQuote:liveQuote})!,/data-wave-(?:guide|projection)/);
     }
     assert.equal(report.strategy?.entryTimeframe,timeframe);
     assert.equal(changed.currentMarket?.quote?.price,fixture.quote*1.15);
@@ -180,7 +180,7 @@ test("the completed Dec 3 daily breakdown projects 45,668 and 38,534 from actual
     [45_668,"range-height",[55_134,64_600,57_300,62_234.30]],
     [38_534,"equal-legs",[81_200,55_134,64_600]],
   ]);
-  assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-projection="down" data-wave-gate="50847" data-wave-targets="45668,38534"/);
+  assert.doesNotMatch(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-(?:guide|projection)/);
   assert.match(globalReportChartSvg(report,{layers:{waves:true}})!,/data-wave-pattern="converging-range" data-wave-breakout-close="52847"/);
   const dailyPlan=report.discretionaryPlan!;
   assert.equal(dailyPlan.entryReaction?.kind,"completed_break");
@@ -247,8 +247,8 @@ test("a distant daily entry falls back to the latest sourced break with wick pro
   assert.deepEqual(plan.priceZones?.targets[0],{lower:41_540.7,upper:45_492.2});
   assert.equal(plan.targets[1]?.price,38_534);
   assert.equal(report.alternatePlan,undefined);
-  assert.ok(globalSetupAdmission(aboveTarget).geometryEligible);
-  assert.deepEqual(globalSetupAdmission(report).blockers,["objective_already_reached"]);
+  assert.deepEqual(globalSetupAdmission(aboveTarget).blockers,["recovery_priority"]);
+  assert.deepEqual(globalSetupAdmission(report).blockers,["objective_already_reached","distant_short","recovery_priority"]);
   const altered=structuredClone(report);
   altered.discretionaryPlan!.entryReaction!.level!.anchorTs-=86_400_000;
   assert.equal(GlobalReportSchema.safeParse(altered).success,false);
@@ -272,8 +272,7 @@ test("a completed BTC hourly reclaim can qualify a single tactical long against 
   assert.ok(globalDecision(r).limitPlanReady);
   const svg=globalReportChartSvg(r,{layers:{waves:true},waveQuote:r.currentMarket!.quote!.price})!;
   assert.match(svg,/data-wave-pattern="swing-reclaim" data-reclaim-level="41540.7"/);
-  assert.match(svg,/data-wave-projection="up" data-wave-gate="41540.7" data-wave-targets="43919.3,45195.3,49719.6"/);
-  assert.doesNotMatch(svg,/data-wave-projection="down"/);
+  assert.doesNotMatch(svg,/data-wave-(?:guide|projection)/);
   const tampered=structuredClone(r);
   tampered.discretionaryPlan!.executionPolicy!.expiresAt+=3_600_000;
   assert.equal(GlobalReportSchema.safeParse(tampered).success,false);
@@ -287,4 +286,25 @@ test("a completed BTC hourly reclaim can qualify a single tactical long against 
   assert.equal(passed.discretionaryPlan?.stop,p.stop);
   assert.ok(globalSetupAdmission(passed).blockers.includes("objective_already_reached"));
   assert.equal(globalDecision(passed).limitPlanReady,false);
+});
+
+test("a later completed BTC higher low supplies a retest while recovery holds",()=>{
+  const input=JSON.parse(gunzipSync(readFileSync(new URL("./terminalTacticalReclaim.fixture.json.gz",import.meta.url))).toString()) as Pick<Parameters<typeof prepareGlobalReport>[0],"market"|"hierarchyMarkets"|"contextMarket">;
+  const more=[
+    [15,42948.4,43139.1,42000,42268.3,1709.67993606],
+    [16,42264.9,43500,42007.9,43368.9,1622.66867235],
+    [17,43364.6,44999,42805.8,44414.3,2378.23933511],
+    [18,44419.4,44673.7,43287.2,43576.4,1064.64444252],
+  ].map(([hour,open,high,low,close,volume])=>({ts:Date.UTC(2026,11,5,hour),open,high,low,close,volume,confirmed:true}));
+  const at=Date.UTC(2026,11,5,19,19,43),fetchedAt=new Date(at).toISOString();
+  const replay=(last:number)=>prepareGlobalReport({...input,market:{...input.market,fetchedAt,ticker:{...input.market.ticker,last,ts:String(at)},candles:[...input.market.candles,...more]},tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:"primary-close"});
+  const qualified=replay(43_576.4),moved=replay(43_197.4);
+  const plan=qualified.discretionaryPlan;
+  assert.ok(plan,qualified.terminalSetup?.rejection);
+  assert.equal(plan.side,"long");
+  assert.equal(plan.entry,43_364.6);
+  assert.equal(plan.stop,42_489.8634107);
+  assert.ok(globalSetupAdmission(qualified).geometryEligible);
+  assert.deepEqual(moved.discretionaryPlan,plan);
+  assert.ok(globalSetupAdmission(moved).blockers.includes("passive_entry_passed"));
 });

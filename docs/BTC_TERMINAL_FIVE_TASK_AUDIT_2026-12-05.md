@@ -43,3 +43,16 @@ The replay measures price observations. It establishes no exchange fills or real
 The former hourly direction gate followed the falling 4H and daily moving averages. On December 5 the 1H candle swept below 41,540.70, closed back above it, and the next complete candle held a higher low and closed above the sweep high at 19:00. RSI14 recovered from 27.98 to 33.16. Volume on the hold was 2,391 BTC versus 3,257 BTC on the sweep. The fixed stop and first target clear the planned payoff rule at 1.32R before costs.
 
 The replay publishes the proposed long at 19:20. A five-minute candle ending at 19:30 reached the first target zone before an entry touch. The scenario becomes invalid for new entry. The 4H RSI14 of 19.94 and daily RSI14 of 12.54 at the evening capture show weak momentum. Neither timeframe had completed the same-frame recovery sequence at that cutoff. Each horizon can qualify its own long when that evidence exists.
+
+## Screenshot recheck on December 6
+
+The planner applies XO's level-and-retest method after a selloff. Completed candles must reclaim and hold a known swing while RSI14 recovers from oversold. A later higher-low retest can supply a fresh entry if its fixed stop stays beyond the pullback wick and above the defended swing. SZ's invalidation principle sets protection from the original price evidence. A subsequent short in the recovery phase needs its own completed resistance rejection. Prices stay tied to the timeframe being assessed.
+
+| Screenshot timeframe | Replay finding |
+| --- | --- |
+| 1H at 00:12 | The earlier reclaim of 41,540.70 still held. The pictured short at 43,581.10 lacked a fresh resistance rejection. The newer recovery attempt had already passed its 43,364.60 passive buy entry by the later captured quote. |
+| 4H at 00:13 | RSI14 was 24.33. The pictured short at 44,843.10 lacked a fresh rejection. A completed recovery sequence was still absent. |
+| 1D at 00:09 | RSI14 was 12.54. The short at 50,847 was 1.91 ATR above the quote and price had already crossed TP1's entry-facing edge. The daily close had yet to confirm a reclaim. |
+| 1W around 00:13 | The 61,273.90 short was about 2.56 ATR above the quote and its first target at 60,000 was already behind price. A new weekly long would need weekly recovery evidence and sourced targets along the way. The separate earlier weekly short with observed exits retains its original record. |
+
+The chart uses confirmed patterns over the actual candles and keeps the forward price levels in the wave panel. The optional Grok setup review can select an eligible sourced plan or stand aside. The historical replay and simulated-provider tests used no live Grok calls or wallet payments.

@@ -42,6 +42,7 @@ export type TerminalPriceObservation = {
 export type TerminalMarketSnapshot = {
   version:"terminal-market-v1";instId:string;timeframe:TerminalTimeframe;observedAt:number;
   report:GlobalReport;tools:TerminalMarketTools;observations:TerminalPriceObservation[];sources:TerminalSourceStatus[];
+  setupReview?:{decision:"selected"|"stand_aside";reason:string;model:string|null};
 };
 export type TerminalFrameProfile = {timeframe:TerminalTimeframe;execution:string;context:string;valueWindow:"utc-day"|"utc-week"|"utc-month"|"utc-quarter"|"cycle";watchBars:number};
 export function terminalFrameProfile(frame:string):TerminalFrameProfile {

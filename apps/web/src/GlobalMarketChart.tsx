@@ -141,7 +141,7 @@ export function GlobalMarketChart({ report, selectedPathId, access, viewportIden
       if(extrema){if(!info)info={priceRange:{...extrema}};else if(info.priceRange){info.priceRange.minValue=Math.min(info.priceRange.minValue,extrema.minValue);info.priceRange.maxValue=Math.max(info.priceRange.maxValue,extrema.maxValue);}}
       const first=visible&&typeof visible.from==="number"?report.candles.find(c=>c.ts>=Number(visible.from)*1000):report.candles[Math.max(0,report.candles.length-globalSetupWindow(report))];
       const visibleThrough=visible&&typeof visible.to==="number"?visible.to*1000:Infinity;
-      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current,visibleThrough,waveQuoteState.current):[];
+      const structureValues=first?globalStructuralScaleValues(report,first.ts,layerState.current,visibleThrough):[];
       const latestX=chart.timeScale().timeToCoordinate(lastTime),plotWidth=chart.timeScale().width(),latestStamp=stamp(formingState.current?.ts??report.candles.at(-1)!.ts),latestVisible=visible&&typeof visible.from==="number"&&typeof visible.to==="number"&&visible.from<=latestStamp&&visible.to>=latestStamp;
       // A manual price scale is retained by the library. During autoscale the
       // quote joins the visible latest candles, never replacing their wicks.

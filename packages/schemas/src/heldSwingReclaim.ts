@@ -3,8 +3,8 @@ import type {GlobalAnchor,GlobalCandle} from "./globalReport.js";
 
 /** A sweep closes back across a previously confirmed swing. The following
  * bar must hold the swing and close through the sweep bar's opposite edge. */
-export function heldSwingReclaim(pivots:readonly GlobalAnchor[],candles:readonly GlobalCandle[],frame:string){
-  for(let index=candles.length-1;index>=Math.max(1,candles.length-5);index--){
+export function heldSwingReclaim(pivots:readonly GlobalAnchor[],candles:readonly GlobalCandle[],frame:string,lookback=5){
+  for(let index=candles.length-1;index>=Math.max(1,candles.length-lookback);index--){
     const test=candles[index-1],hold=candles[index],knownAt=candleCloseTime(hold.ts,frame);
     if(!test.confirmed||!hold.confirmed||knownAt===null||candleCloseTime(test.ts,frame)!==hold.ts)continue;
     const up=hold.close>test.high&&hold.low>test.low,down=hold.close<test.low&&hold.high<test.high;
