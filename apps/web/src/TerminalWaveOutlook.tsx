@@ -8,12 +8,15 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
   const frame=globalFrameReference(report.snapshot.timeframe);
   const price=(value:number)=>globalPrice(report,value);
   const direction=report.waveCount.direction==="up"?tr("Upward","向上"):tr("Downward","向下");
-  const phase={
+  const {lead,reclaim}=outlook;
+  const phase=lead?.basis==="held-reclaim"&&reclaim?tr(`Completed swing reclaim at ${price(reclaim.level)}`,`已收盘确认收复摆动位 ${price(reclaim.level)}`):lead?.basis==="structure"&&!outlook.supportsCount
+    ?tr("Completed price structure","已收盘价格结构")
+    :{
     "confirmed-swings":tr("Confirmed swings · wave count unclear","已确认摆动 · 数浪未明"),
     "candidate":tr(`Candidate wave ${report.waveCount.activeWave}`,`候选浪 ${report.waveCount.activeWave}`),
     "wave-two":tr(`${direction} impulse · testing for wave 3`,`${direction}推动浪 · 观察第 3 浪`),
     "post-c-recovery":tr("Post-C recovery candidate","C 浪后恢复候选"),
-  }[outlook.phase];
+  }[outlook.supportsCount?outlook.phase:"confirmed-swings"];
   const labels={
     "confirmed-swing":tr("Confirmed swing","已确认摆动"),
     "observed-extreme":tr("Observed extreme","已观察极值"),
@@ -23,15 +26,15 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
   };
   return <section className="terminal-wave-outlook" aria-label={tr("Wave hypotheses","波浪假设")} data-wave-outlook={report.snapshot.timeframe}>
     <div className="terminal-wave-heading"><div><strong>{tr("Wave hypotheses","波浪假设")} · {frame}</strong><small>{phase}</small></div>
-      {(outlook.anchors.length>0||outlook.paths.some(path=>path.objectives.length>0))&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
+      {lead&&(outlook.supportsCount||lead.path.objectives.length>0)&&<button type="button" onClick={onFit}>{tr("Show on chart","在图表中查看")}</button>}</div>
     <div className="terminal-wave-paths">
-      {outlook.paths.map(path=>{
+      {lead?[lead.path].map(path=>{
         const up=path.direction==="up",trigger=price(path.trigger.price);
         const condition=path.brokenAtClose?tr(`${frame} closed ${up?"above":"below"} ${trigger}`,`${frame} 已收于 ${trigger} ${up?"上方":"下方"}`):tr(`If ${frame} closes ${up?"above":"below"} ${trigger}`,`若 ${frame} 收于 ${trigger} ${up?"上方":"下方"}`);
         const reference=(objective:typeof path.objectives[number],passed:boolean)=>{
           const source=objective.measure?.anchors.map(a=>price(a.price)).join(" → ")??new Date(objective.ts).toISOString().slice(0,10);
           return <li key={objective.price} data-wave-objective={objective.price} data-wave-past-quote={passed}>
-            <strong>{price(objective.price)}</strong> <small>{labels[objective.basis]} · {source}</small>
+            <strong>{objective.zone?`${price(objective.zone.lower)}–${price(objective.zone.upper)}`:price(objective.price)}</strong> <small>{labels[objective.basis]} · {source}</small>
           </li>;
         };
         return <div key={path.direction} data-wave-path={path.direction} data-wave-trigger={path.trigger.price}>
@@ -42,11 +45,12 @@ export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;qu
             <ul className="terminal-wave-objectives">{path.passedObjectives.map(objective=>reference(objective,true))}</ul>
           </details>}
         </div>;
-      })}
+      }):<small>{tr("Completed candles do not support a directional projection yet.","已收盘 K 线暂不支持单方向投影。")}</small>}
     </div>
-    {outlook.paths.some(path=>path.objectives.length>0)&&<small className="global-control-hint">{tr("Dashed paths show the order of price levels. Horizontal spacing does not represent target dates.","虚线表示价格参考位的顺序，水平间距不代表目标日期。")}</small>}
-    {(outlook.invalidation||outlook.volumeRatio!==null)&&<p className="global-control-hint">
-      {outlook.invalidation&&<span>{outlook.phase==="post-c-recovery"?tr("Recovery invalidation","恢复失效位"):tr("Count invalidation","数浪失效位")} <strong>{price(outlook.invalidation.price)}</strong>. </span>}
+    {lead&&lead.path.objectives.length>0&&<small className="global-control-hint">{tr("The dashed line shows the order of price references. Horizontal spacing is illustrative.","虚线表示价格参考位的顺序，水平间距为示意。")}</small>}
+    {(lead?.invalidation||outlook.volumeRatio!==null||outlook.rsi!==null)&&<p className="global-control-hint">
+      {lead?.invalidation&&<span>{tr("Hypothesis invalidation","波浪假设失效位")} <strong>{price(lead.invalidation.price)}</strong>. </span>}
+      {outlook.rsi!==null&&(outlook.rsi<30||outlook.priorRsi!==null&&outlook.priorRsi<30)&&<span>{tr(`Completed-candle RSI14 ${outlook.rsi.toFixed(2)}.`,`已收盘 RSI14 为 ${outlook.rsi.toFixed(2)}。`)} </span>}
       {outlook.volumeRatio!==null&&<span>{tr(`Last completed candle volume ${outlook.volumeRatio.toFixed(2)}× the prior 20-candle average`,`最后已收盘 K 线成交量为前 20 根均量的 ${outlook.volumeRatio.toFixed(2)} 倍`)}{outlook.rangeRatio!==null?tr(` · price range ${outlook.rangeRatio.toFixed(2)}× average`,` · 价格区间为均值的 ${outlook.rangeRatio.toFixed(2)} 倍`):""}{outlook.closePosition!==null?tr(` · closed ${Math.round(outlook.closePosition*100)}% up its high–low range`,` · 收盘位于高低区间自下而上 ${Math.round(outlook.closePosition*100)}%`):""}.</span>}
     </p>}
   </section>;

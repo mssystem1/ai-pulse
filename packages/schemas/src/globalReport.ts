@@ -4,6 +4,7 @@ import {GlobalOrderFlowSchema} from "./globalOrderFlow.js";
 import {GlobalExecutionPolicySchema} from "./globalExecution.js";
 import {GlobalScenarioSchema} from "./globalScenario.js";
 import {GlobalStrategyMixSchema,GlobalMarketEvidenceSchema} from "./globalMarketEvidence.js";
+import {previousDailyBreak} from "./previousCandleBreak.js";
 
 const price = z.number().finite().positive();
 const time = z.number().finite().nonnegative();
@@ -12,7 +13,7 @@ type PrimaryTargetSource={price:number;anchorTs:number;knownAt:number;basis:stri
 type PrimaryTargetCandle={ts:number;open:number;close:number;high:number;low:number};
 type PrimaryTargetZone={role:string;startTs:number;knownAt:number;lower:number;upper:number};
 export type GlobalPrimaryStructuralTarget={price:number;anchorTs:number;knownAt:number;basis:"confirmed_swing"|"structure_zone"};
-function primaryTargetBand(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>){
+export function globalPrimaryTargetBand(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>){
   const point={lower:target.price,upper:target.price};
   if(target.basis==="structure_zone"){
     const zone=zones.find(s=>s.role===(side==="long"?"resistance":"support")&&s.startTs===target.anchorTs&&s.knownAt===target.knownAt&&(side==="long"?s.lower:s.upper)===target.price);
@@ -26,7 +27,7 @@ function primaryTargetBand(side:"long"|"short",entryPrice:number,target:PrimaryT
 }
 /** First contact uses the final evidenced band, not the pivot's remote end. */
 export function globalPrimaryTargetFirstContact(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>=[]):number{
-  const band=primaryTargetBand(side,entryPrice,target,candles,zones);return side==="long"?band.lower:band.upper;
+  const band=globalPrimaryTargetBand(side,entryPrice,target,candles,zones);return side==="long"?band.lower:band.upper;
 }
 /** Keep distinct source witnesses until band selection; an overlapping pivot
  * witness must not erase a nonoverlapping zone edge at the same price. */
@@ -41,17 +42,17 @@ export function globalPrimaryStructuralObstacles(side:"long"|"short",entry:numbe
 /** One causal canonical sequence for construction and independent validation.
  * Far zone edges keep exact zone provenance and point prices; an entry inside
  * opposition remains blocked by the separate overlap/payoff checks. */
-export function globalCanonicalStructuralTargets(side:"long"|"short",entryPrice:number,levels:ReadonlyArray<{price:number;anchorTs:number;knownAt:number}>,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>,pivots:ReadonlyArray<{ts:number;price:number;kind:string;confirmedAt:number|null}>,timeframe:string):GlobalPrimaryStructuralTarget[]{
-  const expected:GlobalPrimaryStructuralTarget[]=[],bands:Array<{lower:number;upper:number}>=[];
+export function globalCanonicalStructuralTargets(side:"long"|"short",entryPrice:number,levels:ReadonlyArray<{price:number;anchorTs:number;knownAt:number}>,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>,pivots:ReadonlyArray<{ts:number;price:number;kind:string;confirmedAt:number|null}>,timeframe:string,firstExit?:PrimaryTargetSource):GlobalPrimaryStructuralTarget[]{
+  const expected:GlobalPrimaryStructuralTarget[]=[],bands=firstExit?[globalPrimaryTargetBand(side,entryPrice,firstExit,candles,zones)]:[];
   const zoneFor=(a:{price:number;anchorTs:number;knownAt:number})=>zones.find(s=>s.role===(side==="long"?"resistance":"support")&&s.startTs===a.anchorTs&&s.knownAt===a.knownAt&&(s.lower===a.price||s.upper===a.price));
   for(const a of levels){
     const sourceZone=zoneFor(a),pivot=pivots.some(x=>x.ts===a.anchorTs&&x.price===a.price&&x.kind===(side==="long"?"high":"low")&&x.confirmedAt!==null&&candleCloseTime(x.confirmedAt,timeframe)===a.knownAt);
     if(!sourceZone&&!pivot)continue;
     if(expected.some(b=>{const prior=zoneFor(b);return a.price===b.price||!!sourceZone&&!!prior&&sourceZone.lower<=prior.upper&&sourceZone.upper>=prior.lower;}))continue;
     const target:GlobalPrimaryStructuralTarget={price:a.price,anchorTs:a.anchorTs,knownAt:a.knownAt,basis:expected.length===0&&pivot?"confirmed_swing":sourceZone?"structure_zone":"confirmed_swing"};
-    const band=primaryTargetBand(side,entryPrice,target,candles,zones);
+    const band=globalPrimaryTargetBand(side,entryPrice,target,candles,zones);
     if(bands.some(prior=>band.lower<=prior.upper&&band.upper>=prior.lower))continue;
-    expected.push(target);bands.push(band);if(expected.length===3)break;
+    expected.push(target);bands.push(band);if(bands.length===3)break;
   }
   return expected;
 }
@@ -143,7 +144,7 @@ export const GlobalDiscretionaryPlanSchema=z.object({
   evidence:z.object({kind:z.enum(["local_reclaim","primary_reclaim"]),timeframe:z.string(),level:price,testTs:time,completedAt:time,extreme:price}).optional(),
   family:z.enum(["range_rotation","ema_pullback","vwap_reversion","breakout_retest","level_retest"]),objectiveTimeframe:z.string(),
   entry:price,stop:price,
-  entryReaction:z.object({version:z.literal("entry-reaction-v1"),kind:z.enum(["completed_rejection","completed_sweep","completed_break"]),timeframe:z.string(),anchorTs:time,previousTs:time,knownAt:time,atrTs:time,atrKnownAt:time,atrValue:price,expiresAt:time,level:z.object({id:z.string(),kind:z.enum(["high","low"]),anchorTs:time,confirmedAt:time,knownAt:time,price}).optional()}).optional(),
+  entryReaction:z.object({version:z.literal("entry-reaction-v1"),kind:z.enum(["completed_rejection","completed_sweep","completed_break"]),timeframe:z.string(),anchorTs:time,previousTs:time,knownAt:time,atrTs:time,atrKnownAt:time,atrValue:price,expiresAt:time,level:z.object({id:z.string(),kind:z.enum(["high","low"]),anchorTs:time,confirmedAt:time,knownAt:time,price,reference:z.literal("previous-candle").optional()}).optional()}).optional(),
   entryBasis:z.object({kind:z.enum(["completed_close","reclaimed_level","ema_ribbon","range_edge","vwap_band","structure_zone","entry_reaction"]),timeframe:z.string(),knownAt:time,price}),
   reference:z.object({timeframe:z.string(),candleTs:time,completedAt:time,price}),
   stopBasis:z.object({timeframe:z.string(),anchorTs:time,knownAt:time,price}),
@@ -223,7 +224,9 @@ export const GlobalReportSchema = z.object({
       const p=discretionary,z=p.priceZones,policy=p.executionPolicy,duration=study?candleTimeframeMs(study.timeframe):0;
       const source=study?.candles.find(c=>c.ts===reaction?.anchorTs),previous=study?.candles.find(c=>c.ts===reaction?.previousTs);
       const level=reaction?.level,broken=level&&study?.pivots.find(a=>a.id===level.id&&a.kind===level.kind&&a.ts===level.anchorTs&&a.confirmedAt===level.confirmedAt&&a.price===level.price);
-      const breakWitness=Boolean(reaction?.kind==="completed_break"&&level&&broken&&source&&previous&&study&&level.kind===(p.side==="short"?"low":"high")&&
+      const previousBreak=level?.reference==="previous-candle"&&report.terminalSetup?.primaryCloseAt!==undefined&&report.snapshot.timeframe==="1Dutc"&&study?.timeframe==="1Dutc"&&previous&&source?previousDailyBreak(previous,source,p.side):undefined;
+      const priorDayWitness=previousBreak&&level&&Object.entries(previousBreak).every(([key,value])=>level[key as keyof typeof level]===value);
+      const breakWitness=Boolean(reaction?.kind==="completed_break"&&level&&source&&previous&&study&&(level.reference?priorDayWitness:broken)&&level.kind===(p.side==="short"?"low":"high")&&
         candleCloseTime(level.confirmedAt,study.timeframe)===level.knownAt&&level.knownAt<=source.ts&&
         (p.side==="short"?previous.close>=level.price&&source.close<level.price:previous.close<=level.price&&source.close>level.price));
       const atr=study?.atr.find(a=>a.ts===reaction?.atrTs&&a.value===reaction?.atrValue);
@@ -236,7 +239,7 @@ export const GlobalReportSchema = z.object({
         !later.some(c=>p.side==="long"?c.close<(reaction.kind==="completed_break"?level?.price??NaN:source.low)||c.low<=p.stop:c.close>(reaction.kind==="completed_break"?level?.price??NaN:source.high)||c.high>=p.stop));
       const rawEntry=reaction?.kind==="completed_break"?level?.price??NaN:source?(p.side==="short"?Math.max(source.open,source.close):Math.min(source.open,source.close)):NaN;
       const entry=Number(rawEntry.toPrecision(12));
-      const boundary=reaction?.kind==="completed_break"?level?.price??NaN:source?(p.side==="short"?source.high:source.low):NaN;
+      const boundary=reaction?.kind==="completed_break"&&!level?.reference?level?.price??NaN:source?(p.side==="short"?source.high:source.low):NaN;
       const stop=source&&reaction?Number((p.side==="short"?Math.max(boundary+reaction.atrValue*.2,entry+reaction.atrValue*.5):Math.min(boundary-reaction.atrValue*.2,entry-reaction.atrValue*.5)).toPrecision(12)):NaN;
       verifiedReaction=Boolean(reaction&&study&&study.status==="available"&&study.source===report.snapshot.source&&studyCutoff===cutoff&&duration>0&&source&&previous&&atr&&source.confirmed&&previous.confirmed&&[source,previous].every(c=>c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close))&&
         reaction.timeframe===study.timeframe&&source.ts===previous.ts+duration&&candleCloseTime(source.ts,study.timeframe)===reaction.knownAt&&reaction.knownAt<=cutoff&&
@@ -342,12 +345,14 @@ export const GlobalReportSchema = z.object({
         const primary=canonicalStructuralTargets(p,levels as StructuralObstacle[]);
         const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
         const local=entryObjective&&(primaryContact===undefined?Boolean(report.terminalSetup):sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision)?entryObjective:undefined;
-        const expected=local?[local,...primary.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
+        const sameFramePriorBreak=reaction?.level?.reference==="previous-candle"&&local?.timeframe===report.snapshot.timeframe;
+        const next=sameFramePriorBreak?globalCanonicalStructuralTargets(p.side,p.entry,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe,local):primary;
+        const expected=local?[local,...next.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
         const sequenceMatches=version3&&p.targets.length>=expected.length&&expected.every((t,i)=>{
           const actual=p.targets[i];
           return actual.price===t.price&&actual.anchorTs===t.anchorTs&&actual.knownAt===t.knownAt&&actual.basis===t.basis&&actual.timeframe===t.timeframe;
         })&&p.targets.slice(expected.length).every(t=>Boolean(t.waveProjection));
-        const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price:matching;
+        const matchingFirst=local?target.price===local.price&&target.anchorTs===local.anchorTs&&target.knownAt===local.knownAt&&target.basis===local.basis&&(sameFramePriorBreak||p.priceZones?.targets[0]?.lower===local.price&&p.priceZones?.targets[0]?.upper===local.price):matching;
         if(!local)entryObjective=undefined;
         if(!(version2&&p.targets.length===1||version3&&p.targets.length>=1&&p.targets.length<=3&&sequenceMatches)||!matchingFirst||version2&&report.setupPolicyVersion!=="source-limits-v2"||version3&&!["source-limits-v3","source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??""))ctx.addIssue({code:"custom",message:"Structural source-edge orders retain the first active primary obstacle and up to two nearest nonoverlapping evidenced objectives"});
       }
@@ -369,14 +374,15 @@ export const GlobalReportSchema = z.object({
       if(anchors.length!==projection.anchorIds.length||anchors.some((p,i)=>p.confirmedAt===null||(candleCloseTime(p.confirmedAt,tf)??Infinity)>target.knownAt||i>0&&(p.ts<=anchors[i-1].ts||p.kind===anchors[i-1].kind)))return true;
       const priced=(value:number)=>Number(value.toFixed(report.snapshot.pricePrecision));
       const latest=report.candles.at(-1)!;
+      const matchesBreak=(boundary:number)=>!brokenRetest||brokenRetest.price===boundary||brokenRetest.reference==="previous-candle"&&sign*(brokenRetest.price-boundary)>0&&target.knownAt<=reaction!.knownAt;
       if(projection.method==="equal-legs"){
         const leg=b.price-a.price,retrace=(b.price-c.price)/leg;
-        return anchors.length!==3||c.ts!==target.anchorTs||candleCloseTime(c.confirmedAt!,tf)!==target.knownAt||sign*leg<=0||retrace<1/3||retrace>2/3||sign*(latest.close-b.price)<=0||target.price!==priced(c.price+leg)||Boolean(brokenRetest&&brokenRetest.price!==b.price);
+        return anchors.length!==3||c.ts!==target.anchorTs||candleCloseTime(c.confirmedAt!,tf)!==target.knownAt||sign*leg<=0||retrace<1/3||retrace>2/3||sign*(latest.close-b.price)<=0||target.price!==priced(c.price+leg)||!matchesBreak(b.price);
       }
       if(anchors.length!==4||a.ts!==target.anchorTs)return true;
       const [low,higher]=a.kind==="low"?[a,c]:[b,d], [high,lower]=a.kind==="high"?[a,c]:[b,d];
       const edge=sign>0?high.price:low.price,bar=report.candles.find(bar=>candleCloseTime(bar.ts,tf)===target.knownAt);
-      return !(low.price<higher.price&&higher.price<lower.price&&lower.price<high.price)||!bar||!bar.confirmed||sign*(bar.close-edge)<=0||sign*(latest.close-edge)<=0||target.price!==priced(edge+sign*(high.price-low.price))||Boolean(brokenRetest&&brokenRetest.price!==edge);
+      return !(low.price<higher.price&&higher.price<lower.price&&lower.price<high.price)||!bar||!bar.confirmed||sign*(bar.close-edge)<=0||sign*(latest.close-edge)<=0||target.price!==priced(edge+sign*(high.price-low.price))||!matchesBreak(edge);
     }))ctx.addIssue({code:"custom",message:"Wave objectives require confirmed primary swings and a completed directional break"});
     if(discretionary.objectiveTimeframe!==report.snapshot.timeframe||!verifiedReaction&&discretionary.stopBasis.timeframe!==report.snapshot.timeframe||discretionary.targets.some((t,i)=>t.timeframe!==report.snapshot.timeframe&&!(verifiedReaction&&i===0&&entryObjective&&t.timeframe===entryObjective.timeframe&&t.price===entryObjective.price&&t.anchorTs===entryObjective.anchorTs&&t.knownAt===entryObjective.knownAt&&t.basis===entryObjective.basis&&discretionary.priceZones?.targets[0]?.lower===t.price&&discretionary.priceZones?.targets[0]?.upper===t.price))||sign*(discretionary.stopBasis.price-discretionary.stop)<=0)ctx.addIssue({code:z.ZodIssueCode.custom,message:"Conditional protection and objectives must retain the primary horizon and protect beyond invalidation"});
     if(discretionary.stopBasis.anchorTs>discretionary.stopBasis.knownAt||discretionary.targets.some(t=>t.anchorTs>t.knownAt)||discretionary.barriers.some(b=>b.anchorTs>b.knownAt||b.knownAt>Date.parse(report.snapshot.observedAt)||b.timeframe!==report.entryStudy?.timeframe&&b.timeframe!==report.snapshot.timeframe&&!report.currentMarket?.frames.some(f=>f.timeframe===b.timeframe)||sign*(b.price-discretionary.entry)<=0||sign*(discretionary.targets[0].price-b.price)<=0))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Conditional levels must retain available source times and intermediate-barrier ordering"});

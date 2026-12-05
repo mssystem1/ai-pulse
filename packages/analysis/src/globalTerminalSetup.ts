@@ -5,6 +5,7 @@ type Side="long"|"short";
 type Setup=NonNullable<GlobalReport["terminalSetup"]>;
 const contextFrames:Record<string,string[]>={"15m":["1H","4H"],"1H":["4H","1Dutc"],"4H":["1Dutc","1Wutc"],"1Dutc":["1Wutc"]};
 const label=(frame:string)=>frame.replace(/utc$/,"");
+export const terminalEntryDistanceReason="The available entry is more than 1.5 primary ATR from the latest price.";
 
 /** Direction is determined before pricing. Mixed structure still has a
  * directional backdrop when price and the higher-frame trend agree. */
@@ -73,7 +74,7 @@ export function terminalSetupBlocker(report:GlobalReport):string|undefined{
     }).sort((a,b)=>b.at-a.at)[0];
     const completed=recent&&recent.at>=plan.reference.completedAt?recent.price:plan.reference.price;
     const price=quote&&quote.ts<=cutoff&&quote.ts>=cutoff-60_000?quote.price:completed;
-    if(atr!==undefined&&Math.abs(plan.entry-price)>1.5*atr)return "The available entry is more than 1.5 primary ATR from the latest price.";
+    if(atr!==undefined&&Math.abs(plan.entry-price)>1.5*atr)return terminalEntryDistanceReason;
     if(plan.targets.every(t=>t.basis==="measured_projection"))return "No sourced target was available beyond the entry.";
   }
   const admission=globalSetupAdmission(report);
@@ -86,7 +87,9 @@ export function finishTerminalSetup(report:GlobalReport){
   if(report.snapshot.timeframe==="1Wutc"&&report.discretionaryPlan)setup.bias=report.discretionaryPlan.side;
   if(!rejection)return;
   const canonical=report.tradePlan;
-  setup.rejection=rejection;
+  setup.rejection=rejection===terminalEntryDistanceReason&&setup.primaryCloseAt!==undefined
+    ?`The candidate entry is more than 1.5 ATR from the completed ${label(report.snapshot.timeframe)} close. No nearer retest passed the entry and payoff checks.`
+    :rejection;
   delete report.discretionaryPlan;
   delete report.strategyMix;
   if(canonical&&canonical.side!=="none")report.tradePlan={side:"none",pathId:null,state:"none",condition:"close_retest",triggerLevelId:null,invalidationLevelId:null,targetIds:[],referenceEntry:null,referenceStop:null,grossRewardRisk:null,stopBufferAtr:canonical.stopBufferAtr,confirmationTs:null,retestTs:null,blockers:["levels"],method:canonical.method,entryTimeframe:canonical.entryTimeframe};

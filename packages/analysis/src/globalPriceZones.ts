@@ -1,4 +1,4 @@
-import type {GlobalReport} from "@pulse/schemas";
+import {globalPrimaryTargetBand,type GlobalReport} from "@pulse/schemas";
 import {globalEntryOpposition,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {deriveGlobalExecutionPolicy,type GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 
@@ -31,23 +31,8 @@ export function applyGlobalPriceZones(report:GlobalReport,settings:Partial<Globa
     return band(price,price);
   };
   const targetBand=(p:Plan,t:Plan["targets"][number]):Band=>{
-    let result=band(t.price,t.price);
-    if(p.entryReaction&&t.timeframe===report.entryStudy?.timeframe)return result;
-    if(t.basis==="structure_zone"){
-      const z=report.horizonContext?.zones.find(z=>z.startTs===t.anchorTs&&z.knownAt===t.knownAt&&z.role===(p.side==="long"?"resistance":"support")&&(p.side==="long"?z.lower:z.upper)===t.price);
-      if(z)result={lower:z.lower,upper:z.upper};
-    }else if(t.basis==="confirmed_swing"||t.basis==="observed_extreme"){
-      const c=report.candles.find(c=>c.ts===t.anchorTs);
-      if(c)result=p.side==="long"?band(Math.max(c.open,c.close),c.high):band(c.low,Math.min(c.open,c.close));
-    }
-    // Keep the actual facing edge even when today's quote has crossed it.
-    // That blocks a fresh opportunity; it cannot promote the far wick edge
-    // into a larger apparent reward for an unchanged future entry.
-    // A candle body may straddle a future entry while its actual swing high/
-    // low remains ahead. Keep that exact objective as a point; do not shift
-    // Entry, invent a partial wick interval or skip to a farther objective.
-    if(["confirmed_swing","observed_extreme"].includes(t.basis)&&(p.side==="long"?result.lower<=p.entryBasis.price:result.upper>=p.entryBasis.price))return band(t.price,t.price);
-    return result;
+    if(p.entryReaction&&t.timeframe===report.entryStudy?.timeframe&&p.entryReaction.level?.reference!=="previous-candle")return band(t.price,t.price);
+    return globalPrimaryTargetBand(p.side,p.entryBasis.price,t,report.candles,report.horizonContext?.zones??[]);
   };
   function fit(p:Plan){
     const sign=p.side==="long"?1:-1,source=sourceBand(p),kept:Plan["targets"]=[],targets:Band[]=[];

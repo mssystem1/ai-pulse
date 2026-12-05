@@ -91,7 +91,7 @@ export async function terminalRequest<T>(path: string, options: { token?: string
   const deadline = setTimeout(() => controller.abort(new DOMException("Terminal request timed out. Retry this request.", "TimeoutError")), options.timeoutMs??(networkRoute ? 180_000 : 90_000));
   let response: Response, data: { error?: string; code?: string; doNotPayAgain?: boolean; transactionHash?: string; retryAfterSeconds?: number };
   try { response = await fetcher(`${API_BASE}${networkRoute ? `/${networkRoute}` : ""}/v1/terminal/${path.replace(/^\//, "")}`, {
-    method, headers: { Accept: /^\/?market\?/.test(path)?"application/json; pulse-entry-objective=1; pulse-primary-close=1; pulse-wave-targets=1":"application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    method, headers: { Accept: /^\/?market\?/.test(path)?"application/json; pulse-entry-objective=1; pulse-primary-close=1; pulse-wave-targets=1; pulse-prior-candle-break=1":"application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), cache: "no-store", referrerPolicy: "no-referrer", signal: controller.signal,
   });
     data = await response.json().catch(() => ({}));
@@ -145,9 +145,12 @@ export function terminalSetupReferences(report: Pick<GlobalReport, "scenario" | 
       const reaction=plan.entryReaction,entryFrame=reaction.timeframe.replace("utc", ""),primaryFrame=report.snapshot.timeframe.replace("utc", "");
       if(reaction.kind==="completed_break"){
         const boundary=reaction.level?.price??plan.entryBasis.price,levelKind=reaction.level?.kind??(plan.side==="short"?"low":"high");
-        lines.push(`Entry reaction: a completed ${entryFrame} close broke the confirmed swing ${levelKind} at ${terminalPrice(boundary,report.snapshot.pricePrecision)}. The passive limit retests that boundary; no future candle confirmation is required. A later price return is a conditional entry, not a pump/dump forecast.`);
+        const priorDay=reaction.level?.reference==="previous-candle";
+        const source=priorDay?`previous day's ${levelKind}`:`confirmed swing ${levelKind}`;
+        lines.push(`A completed ${entryFrame} candle closed beyond the ${source} at ${terminalPrice(boundary,report.snapshot.pricePrecision)}. The passive limit is priced at that retest.`);
         const tp1Frame=(plan.targets?.[0]?.timeframe??report.snapshot.timeframe).replace("utc", "");
-        lines.push(`Fixed SL is at least 0.5× ${entryFrame} ATR beyond the broken boundary. TP1 uses ${tp1Frame}; later targets remain on the primary ${primaryFrame} timeframe.`);
+        const protection=priorDay?`Fixed SL is beyond the breakout candle's ${plan.side==="long"?"low":"high"}, buffered by 0.2× ATR with at least 0.5× ATR from entry.`:`Fixed SL is at least 0.5× ${entryFrame} ATR beyond the broken boundary.`;
+        lines.push(`${protection} TP1 uses ${tp1Frame}. Later targets use the primary ${primaryFrame} timeframe.`);
       }else{
         const event=reaction.kind==="completed_sweep"?"completed sweep":"completed rejection";
         lines.push(`Entry reaction: ${event} in the declared ${entryFrame} entry study. The passive limit sits at the source candle body edge ${terminalPrice(plan.entryBasis.price, report.snapshot.pricePrecision)}; no future candle confirmation is required. A later price return is a conditional entry, not a pump/dump forecast.`);

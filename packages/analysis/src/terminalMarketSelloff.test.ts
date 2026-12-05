@@ -214,3 +214,40 @@ test("the completed Dec 3 daily breakdown projects 45,668 and 38,534 from actual
   tampered.discretionaryPlan!.priceZones!.targets[1]={lower:45_568,upper:45_568};
   assert.ok(GlobalReportSchema.safeParse(tampered).error?.issues.some(issue=>issue.message.includes("Wave objectives")));
 });
+
+test("a distant daily entry falls back to the latest sourced break with wick protection",async()=>{
+  const timeframe="1Dutc",observedAt="2026-12-05T15:20:06.878Z",cutoff=Date.parse(observedAt);
+  const daily:Row[]=[
+    [Date.UTC(2026,11,4),52_846.90,53_641.50,41_540.70,45_492.20,50_649.34209865,2_472_188_459.7275934],
+    [Date.UTC(2026,11,3),58_939.50,59_642.10,50_847,52_847,50_117.96922647,2_697_159_097.4359365],
+  ];
+  const replay=(quote:number)=>createTerminalMarketSnapshot({
+    instId,timeframe,now:cutoff,
+    loadMarket:async({timeframe:bar=timeframe,candleLimit})=>({
+      instId,bar,source:"okx-public-spot",fetchedAt:observedAt,summary:null,
+      ticker:{instId,last:quote,priceCurrency:"USDT",ts:String(cutoff),open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
+      candles:(bar===timeframe?[...daily,...fixture.frames[bar]]:fixture.frames[bar]).slice(0,candleLimit).reverse()
+        .map(([ts,open,high,low,close,volume,quoteVolume])=>({ts,open,high,low,close,volume,volumeCcy:quoteVolume,quoteVolume,confirmed:true})),
+    }),
+    loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
+  }).catch(error=>{throw error.sourceCause??error;});
+  const [{report},{report:aboveTarget}]=await Promise.all([replay(42_777.50),replay(46_000)]);
+  const plan=report.discretionaryPlan;
+  assert.ok(plan,report.terminalSetup?.rejection);
+  assert.deepEqual(plan,aboveTarget.discretionaryPlan);
+  assert.equal(plan.side,"short");
+  assert.equal(plan.entry,50_847);
+  assert.equal(plan.entryReaction?.level?.reference,"previous-candle");
+  assert.equal(plan.entryReaction?.level?.anchorTs,daily[1][0]);
+  assert.equal(plan.entryReaction?.level?.knownAt,daily[0][0]);
+  assert.equal(plan.stopBasis.price,53_641.50);
+  assert.ok(Math.abs(plan.stop-54_407.6294124)<1e-5);
+  assert.deepEqual(plan.priceZones?.targets[0],{lower:41_540.7,upper:45_492.2});
+  assert.equal(plan.targets[1]?.price,38_534);
+  assert.equal(report.alternatePlan,undefined);
+  assert.ok(globalSetupAdmission(aboveTarget).geometryEligible);
+  assert.deepEqual(globalSetupAdmission(report).blockers,["objective_already_reached"]);
+  const altered=structuredClone(report);
+  altered.discretionaryPlan!.entryReaction!.level!.anchorTs-=86_400_000;
+  assert.equal(GlobalReportSchema.safeParse(altered).success,false);
+});

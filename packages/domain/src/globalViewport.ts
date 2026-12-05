@@ -55,7 +55,8 @@ export function globalStructuralScaleValues(report:GlobalReport,start:number,lay
   if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start&&p.ts<=end&&p.value>0).map(p=>p.value));
   if(layers.fibonacci){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
   if(layers.waves&&report.terminalSetup&&last.ts>=start&&last.ts<=end){
-    for(const path of globalWaveOutlook(report,waveQuote)?.paths??[])if(path.objectives.length)values.push(path.trigger.price,...path.objectives.map(ref=>ref.price));
+    const path=globalWaveOutlook(report,waveQuote)?.lead?.path;
+    if(path?.objectives.length)values.push(path.trigger.price,...path.objectives.flatMap(ref=>ref.zone?[ref.zone.lower,ref.zone.upper]:[ref.price]));
   }
   return values;
 }

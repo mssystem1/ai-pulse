@@ -6,20 +6,25 @@ import {globalTwoSidedStructureChoices,selectGlobalSetupContext} from "./globalS
 import {applyGlobalPriceZones} from "./globalPriceZones.js";
 import {globalEntryStudyObstacles,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {globalEntryReactions,type GlobalEntryReaction} from "./globalEntryReaction.js";
-import {terminalSetupBlocker,terminalSetupDirection} from "./globalTerminalSetup.js";
+import {terminalEntryDistanceReason,terminalSetupBlocker,terminalSetupDirection} from "./globalTerminalSetup.js";
 
 type Choice=Pick<NonNullable<GlobalReport["discretionaryPlan"]>,"side"|"family"|"entryBasis"|"evidence"|"entryReaction">;
 const reactionChoice=(r:GlobalEntryReaction):Choice=>({side:r.side,family:"level_retest",entryBasis:{kind:"entry_reaction",timeframe:r.timeframe,knownAt:r.knownAt,price:r.entry},entryReaction:{version:"entry-reaction-v1",kind:r.kind,timeframe:r.timeframe,anchorTs:r.anchorTs,previousTs:r.previousTs,knownAt:r.knownAt,atrTs:r.atr.ts,atrKnownAt:r.atr.knownAt,atrValue:r.atr.value,expiresAt:r.expiresAt,...(r.level?{level:r.level}:{})}});
 
 export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Partial<GlobalExecutionSettings>){
   applyGlobalDiscretionaryPlan(report,settings);
-  if(!report.terminalSetup||report.terminalSetup.rejection||(report.snapshot.timeframe==="1Wutc"&&report.terminalSetup.primaryCloseAt===undefined)||!terminalSetupBlocker(report))return;
+  if(!report.terminalSetup||report.terminalSetup.rejection||(report.snapshot.timeframe==="1Wutc"&&report.terminalSetup.primaryCloseAt===undefined))return;
+  const blocker=terminalSetupBlocker(report);
+  if(!blocker)return;
   const side=terminalSetupDirection(report)??report.discretionaryPlan?.side;
   if(!side)return;
+  const reactions=globalEntryReactions(report,blocker===terminalEntryDistanceReason).filter(reaction=>reaction.side===side);
+  const priorDay=reactions.find(reaction=>reaction.level?.reference==="previous-candle");
+  const ordered=priorDay?[priorDay,...reactions.filter(reaction=>reaction!==priorDay)]:reactions;
   const evaluated=new Set<GlobalEntryReaction["kind"]>();
-  for(const reaction of globalEntryReactions(report)){
-    if(reaction.side!==side||evaluated.has(reaction.kind))continue;
-    evaluated.add(reaction.kind);
+  for(const reaction of ordered){
+    if(reaction!==priorDay&&evaluated.has(reaction.kind))continue;
+    if(reaction!==priorDay)evaluated.add(reaction.kind);
     const candidate=structuredClone(report);
     applyGlobalDiscretionaryPlan(candidate,settings,true,reactionChoice(reaction));
     if(candidate.discretionaryPlan?.executionPolicy?.id!=="entry-reaction-passive-v1"||terminalSetupBlocker(candidate))continue;
@@ -106,7 +111,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   if(entryReaction){
     const source=study?.candles.find(c=>c.ts===entryReaction.anchorTs);
     if(!source)return;
-    stopBasis={price:entryReaction.kind==="completed_break"?entryReaction.level!.price:side==="long"?source.low:source.high,timeframe:entryReaction.timeframe,anchorTs:source.ts,knownAt:entryReaction.knownAt};
+    stopBasis={price:entryReaction.kind==="completed_break"&&!entryReaction.level?.reference?entryReaction.level!.price:side==="long"?source.low:source.high,timeframe:entryReaction.timeframe,anchorTs:source.ts,knownAt:entryReaction.knownAt};
     stop=round(side==="long"?Math.min(stopBasis.price-entryReaction.atrValue*.2,entry-entryReaction.atrValue*.5):Math.max(stopBasis.price+entryReaction.atrValue*.2,entry+entryReaction.atrValue*.5));
   }
   if(family==="vwap_reversion"){const outer=band(3,side==="long"?"lower":"upper");if(outer!==undefined&&outer>tick){stop=round(side==="long"?Math.max(tick,Math.min(outer,primaryLast.low)-primaryAtr*.2):Math.max(outer,primaryLast.high)+primaryAtr*.2);stopBasis={price:outer,timeframe:primaryTimeframe,anchorTs:vwap?.anchorTs??report.candles[0].ts,knownAt:primaryClosed};}}
@@ -165,7 +170,10 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
     const primaryContact=targets[0]?globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones):undefined;
     const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&(primaryContact===undefined?single:sign*(primaryContact-a.price)>tick)).sort((a,b)=>sign*(a.price-b.price))[0];
     if(first){
-      targets.splice(0,targets.length,first,...targets.slice(0,2));
+      const next=entryReaction.level?.reference==="previous-candle"
+        ?globalCanonicalStructuralTargets(side,entryBasis.price,globalPrimaryStructuralObstacles(side,entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe),report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe,first).map(t=>({...t,timeframe:primaryTimeframe}))
+        :targets.slice(0,2);
+      targets.splice(0,targets.length,first,...next);
     }
   }
   if(!targets.length)return;
@@ -179,7 +187,8 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
       if(measure?.breakoutTs===undefined||(basis!=="range-height"&&basis!=="equal-legs")||sign*(price-targets.at(-1)!.price)<=tick||!unplayed(price,measure.knownAt))continue;
       if(basis==="equal-legs"&&sign*(primaryLast.close-measure.anchors[1].price)<=0)continue;
       const boundary=basis==="equal-legs"?measure.anchors[1].price:(sign>0?Math.max:Math.min)(...measure.anchors.map(a=>a.price));
-      if(brokenRetest&&(boundary!==brokenRetest.price||entryReaction!.timeframe!==primaryTimeframe))continue;
+      const continuesMeasuredBreak=boundary===brokenRetest?.price||brokenRetest?.reference==="previous-candle"&&sign*(brokenRetest.price-boundary)>0&&measure.knownAt<=entryReaction!.knownAt;
+      if(brokenRetest&&(!continuesMeasuredBreak||entryReaction!.timeframe!==primaryTimeframe))continue;
       targets.push({price,timeframe:primaryTimeframe,anchorTs:ts,knownAt:measure.knownAt,basis:"measured_projection",waveProjection:{method:basis,anchorIds:measure.anchors.map(a=>a.id)}});
       if(targets.length===3)break;
     }

@@ -134,7 +134,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   }
   if (pro && options.layers?.pivots) for (const a of report.indicators.pivots) { const p = point(g, a.ts, a.price); if (a.confirmedAt !== null && p && p.x >= left && p.x <= historyEnd && visible(p.y)) svg += `<circle cx="${p.x}" cy="${p.y}" r="2.5" fill="#83a9bc"/>`; }
   const waveLabels: Array<{ x: number; y: number }> = [];
-  const waveAnchors=showWaves?outlook?.anchors??report.waveCount.anchors:[];
+  const waveAnchors=showWaves?(outlook?(outlook.supportsCount?outlook.anchors:[]):report.waveCount.anchors):[];
   const wavePoints=waveAnchors.flatMap(a=>{const p=point(g,a.ts,a.price);return p&&p.x>=left&&p.x<=historyEnd&&visible(p.y)?[p]:[];});
   if(wavePoints.length>1)svg+=`<polyline data-wave-swings="candidate" points="${wavePoints.map(p=>`${p.x},${p.y}`).join(" ")}" fill="none" stroke="#a38ebd" stroke-width="1.2" stroke-dasharray="4 3"/>`;
   const latest = report.candles.at(-1), closeY = latest ? g.y(latest.close) : null, atr = pro && options.layers?.atr ? report.indicators.atr.points.at(-1)?.value : undefined;
@@ -148,17 +148,18 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     svg += `<g data-wave-label="${escapeGlobalSvg(a.id)}">` + (Math.abs(label.x-p.x)>2 || Math.abs(label.y-desiredY)>2 ? line(p.x, p.y, label.x, label.y - 5, "#a38ebd", .7) : "") + `<circle cx="${p.x}" cy="${p.y}" r="3" fill="#d0b7f7"/><rect x="${label.x-13}" y="${label.y-14}" width="26" height="20" rx="5" fill="#202036"/>` + text(label.x, label.y, a.label, "#e6d5ff", 13, "middle") + "</g>";
   }
   if (origin&&showWaves&&!outlook) svg += text(left + 8, bottom - 8, globalWavePhase(report).recovered?(report.lang==="zh"?"C 后恢复 · 历史 ABC 候选":"POST-C RECOVERY · HISTORICAL ABC CANDIDATE"):`${report.lang === "zh" ? "候选" : "CANDIDATE"} · ${report.waveCount.activeWave}`, "#bba8d8", 10);
-  if(outlook){
+  if(outlook?.lead){
     const latest=g.x(report.candles.at(-1)!.ts);
+    const paths=[outlook.lead.path];
     if(latest!==null&&latest>=left+100&&latest<=historyEnd){
-      for(const path of outlook.paths){
+      for(const path of paths){
         const trigger=g.y(path.trigger.price);
         if(visible(trigger))svg+=`<g data-wave-guide="trigger" data-wave-side="${path.direction}">${line(latest-96,trigger,latest-4,trigger,"#b58aff",1.2,"5 4")}</g>`;
       }
     }
     const room=right-historyEnd,startY=g.y(outlook.close);
     if(latest!==null&&latest>=left&&latest<=historyEnd&&room>=95&&visible(startY)){
-      const forecast=outlook.paths.map(path=>{
+      const forecast=paths.map(path=>{
         const up=path.direction==="up",gate=g.y(path.trigger.price);
         const pending=path.objectives;
         return {path,up,gate,pending};
@@ -178,7 +179,10 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
         svg+=`<g data-wave-projection="${path.direction}" data-wave-gate="${path.trigger.price}" data-wave-targets="${marks.map(mark=>mark.ref.price).join(',')}"><title>${report.lang==="zh"?"条件波浪路径。时间间距仅为示意。":"Conditional wave path. Horizontal spacing does not represent target dates."}</title><polyline points="${route.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6" stroke-dasharray="5 4"/><polyline points="${arrow.map(p=>`${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
         for(const [i,{ref,x,y}] of marks.entries()){
           svg+=`<g data-wave-guide="objective" data-wave-side="${path.direction}" data-wave-price="${ref.price}"><circle cx="${x}" cy="${y}" r="2.8" fill="${color}"/>`;
-          if(i===0||Math.abs(y!-marks[i-1].y!)>=14)svg+=text(labelX,y!+(up?-7:12),globalPrice(report,ref.price),color,10,"end");
+          const band=ref.zone?[g.y(ref.zone.upper),g.y(ref.zone.lower)]:null;
+          if(band&&visible(band[0])&&visible(band[1]))svg+=`<rect data-wave-target-zone="" x="${x-7}" y="${band[0]}" width="${right-x+5}" height="${Math.max(1,band[1]-band[0])}" fill="${color}" fill-opacity=".10"/>`;
+          const label=ref.zone?`${globalPrice(report,ref.zone.lower)}–${globalPrice(report,ref.zone.upper)}`:globalPrice(report,ref.price);
+          if(i===0||Math.abs(y!-marks[i-1].y!)>=14)svg+=text(labelX,y!+(up?-7:12),label,color,10,"end");
           svg+="</g>";
         }
         svg+="</g>";

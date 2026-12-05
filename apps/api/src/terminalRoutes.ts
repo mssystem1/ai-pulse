@@ -133,10 +133,12 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
       }
     }
     const {report}=snapshot,plan=report.discretionaryPlan;
-    if(report.terminalSetup&&plan?.family==="level_retest"&&plan.targets.some(target=>target.waveProjection)){
+    const needsWaveTargets=plan?.family==="level_retest"&&plan.targets.some(target=>target.waveProjection);
+    const needsPriorCandle=plan?.entryReaction?.level?.reference==="previous-candle";
+    if(report.terminalSetup&&(needsWaveTargets||needsPriorCandle)){
       res.vary("Accept");
-      if(!/;\s*pulse-wave-targets=1\s*(?:[,;]|$)/i.test(accept)){
-        snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the complete exit plan."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
+      if(needsWaveTargets&&!/;\s*pulse-wave-targets=1\s*(?:[,;]|$)/i.test(accept)||needsPriorCandle&&!/;\s*pulse-prior-candle-break=1\s*(?:[,;]|$)/i.test(accept)){
+        snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the complete plan."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
       }
     }
     // A tab loaded before the entry-only target contract can still read all

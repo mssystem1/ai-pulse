@@ -1,4 +1,6 @@
-import {candleCloseTime,candleTimeframeMs,type GlobalReport} from "@pulse/schemas";
+import {candleCloseTime,candleTimeframeMs,previousDailyBreak,type GlobalReport} from "@pulse/schemas";
+
+type ReactionLevel=NonNullable<NonNullable<NonNullable<GlobalReport["discretionaryPlan"]>["entryReaction"]>["level"]>;
 
 export type GlobalEntryReaction = {
   kind:"completed_rejection"|"completed_sweep"|"completed_break";
@@ -13,14 +15,14 @@ export type GlobalEntryReaction = {
   atr:{ts:number;knownAt:number;value:number};
   referencePrice:number;
   expiresAt:number;
-  level?:{id:string;kind:"high"|"low";anchorTs:number;confirmedAt:number;knownAt:number;price:number};
+  level?:ReactionLevel;
 };
 
 /** Causal execution-frame locations, independent of payoff or later prices.
  * A completed lower high/lower close supplies a sell-limit reference at its
  * bearish body edge; the reflected higher-low pattern supplies a buy limit.
  * This is a resting-order candidate, not an observed exchange fill. */
-export function globalEntryReactions(report:GlobalReport):GlobalEntryReaction[]{
+export function globalEntryReactions(report:GlobalReport,includePreviousDailyBreak=false):GlobalEntryReaction[]{
   const study=report.entryStudy,cutoff=Date.parse(report.snapshot.observedAt);
   if(study?.status!=="available"||study.source!==report.snapshot.source||study.observedAt!==report.snapshot.observedAt||!Number.isFinite(cutoff))return [];
   const duration=candleTimeframeMs(study.timeframe);
@@ -49,6 +51,12 @@ export function globalEntryReactions(report:GlobalReport):GlobalEntryReaction[]{
     const entries:Array<Pick<GlobalEntryReaction,"kind"|"side"|"entry"|"invalidation"|"level">>=[];
     if(shortRejection||shortSweep)entries.push({kind:shortSweep?"completed_sweep":"completed_rejection",side:"short",entry:Math.max(source.open,source.close),invalidation:source.high});
     if(longRejection||longSweep)entries.push({kind:longSweep?"completed_sweep":"completed_rejection",side:"long",entry:Math.min(source.open,source.close),invalidation:source.low});
+    if(includePreviousDailyBreak&&source===last&&study.timeframe==="1Dutc"&&report.snapshot.timeframe===study.timeframe&&report.terminalSetup?.primaryCloseAt===knownAt){
+      for(const side of ["long","short"] as const){
+        const level=previousDailyBreak(previous,source,side);
+        if(level)entries.push({kind:"completed_break",side,entry:level.price,invalidation:side==="long"?source.low:source.high,level});
+      }
+    }
     // A completed break prices a retest of the actual known broken boundary,
     // not the remote open/high of a large impulse candle. It can invalidate
     // the execution direction while the slower primary trend still lags.
