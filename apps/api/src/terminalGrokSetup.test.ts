@@ -47,3 +47,11 @@ test("Grok can decline a technical entry but cannot introduce an unsourced plan"
   assert.equal(globalDecision(result.report).limitPlanReady,false);
   assert.ok(snapshot.report.discretionaryPlan);
 });
+
+test("reopening an already-observed setup does not reserve an AI request",async()=>{
+  const observed=structuredClone(snapshot);
+  assert.ok(observed.report.scenario);
+  observed.report.scenario.state="entry_observed";
+  const review=createTerminalGrokSetup(loadConfig(),async()=>assert.fail("A tracked setup reached the provider"));
+  assert.strictEqual(await review("owner",observed,true,async()=>assert.fail("A tracked setup used the AI allowance")),observed);
+});

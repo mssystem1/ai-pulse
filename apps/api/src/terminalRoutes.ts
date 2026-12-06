@@ -111,11 +111,11 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
     if(requested&&!cfg.XAI_API_KEY)return res.status(503).json({error:"Grok setup review is not configured."});
     let snapshot: TerminalMarketSnapshot;
     try {
-      const raw=await runtime!.snapshot(input.instId,input.timeframe);
+      const current=await runtime!.ownerSnapshot(owner,input.instId,input.timeframe);
       let reviewed:TerminalMarketSnapshot;
       let allowanceReached=false;
       try{
-        reviewed=await reviewSetup(owner,raw,requested,async()=>{
+        reviewed=await reviewSetup(owner,current,requested,async()=>{
           const day=new Date(runtime!.now()).toISOString().slice(0,10);
           await runtime!.store.mutate(owner,value=>{
             if(value.aiUsage.day!==day)value.aiUsage={day,count:0};
@@ -127,7 +127,8 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
         if(isKvUnavailableError(error))throw error;
         return res.status(allowanceReached?429:503).json({error:allowanceReached?"Daily Terminal AI allowance reached.":"Grok setup review could not finish. The technical assessment is still available."});
       }
-      snapshot=await runtime!.bindOwnerSnapshot(owner,reviewed);
+      snapshot=reviewed.setupReview?.decision==="selected"&&reviewed.report!==current.report
+        ?await runtime!.bindOwnerSnapshot(owner,reviewed):reviewed;
     }
     catch (error) {
       if (error instanceof GlobalScenarioHistoryUnavailableError) return res.status(409).json({ error: error.message, code: "terminal_scenario_history_unavailable" });

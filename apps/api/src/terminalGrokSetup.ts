@@ -14,7 +14,7 @@ export function createTerminalGrokSetup(cfg:AppConfig,provider:typeof fetch=fetc
     const cached=reviews.get(key);
     if(!requested&&!cached)return snapshot;
     const {report}=snapshot;
-    if(report.scenario?.state==="entry_observed")return snapshot;
+    if(report.scenario?.state==="entry_observed"||report.scenario?.outcome?.kind==="ambiguous_bar")return snapshot;
     const candidates=terminalSetupCandidates(report).map((candidate,i)=>({id:`plan-${i+1}`,report:candidate}));
     const plans=candidates.map(({id,report})=>({id,plan:report.discretionaryPlan,reason:report.terminalSetup?.reason}));
     if(!plans.length){
