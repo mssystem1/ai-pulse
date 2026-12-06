@@ -4,6 +4,7 @@ import test from "node:test";
 import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
 import {globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook,terminalRecoveryWatch} from "@pulse/domain";
+import type {SpotMarketContext} from "@pulse/market";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
 import {applyGlobalDiscretionaryPlan,terminalParticipationReclaim} from "./globalDiscretionaryPlan.js";
 import {prepareGlobalReport} from "./globalReport.js";
@@ -23,8 +24,8 @@ test("the Dec 5 BTC support sweep prices a daily recovery only after its own clo
     [Date.UTC(2026,11,3),58_939.50,59_642.10,50_847,52_847,50_117.96922647,2_697_159_097.44],
   ];
   const next=Date.UTC(2026,11,6);
-  const market=(bar:string,at:number,quote:number,shortVolume=false)=>({
-      instId,bar,source:"okx-public-spot" as const,fetchedAt:new Date(at).toISOString(),summary:null,
+  const market=(bar:string,at:number,quote:number,shortVolume=false):SpotMarketContext=>({
+      instId,bar,source:"okx-public-spot",fetchedAt:new Date(at).toISOString(),summary:null,
       ticker:{instId,last:quote,ts:String(at),priceCurrency:"USDT",open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
       candles:(bar==="1Dutc"?[...daily,...fixture.frames[bar]]:fixture.frames[bar]).slice().reverse().map(([ts,open,high,low,close,volume,quoteVolume])=>
         ({ts,open,high,low,close,volume:shortVolume&&ts===daily[0][0]?100:volume,volumeCcy:quoteVolume,quoteVolume,confirmed:true})),
@@ -71,7 +72,7 @@ test("the Dec 5 BTC support sweep prices a daily recovery only after its own clo
     loadMarket:async ({timeframe="1Dutc",candleLimit})=>{
       if(timeframe!=="1Dutc"&&!fixture.frames[timeframe])throw new Error("Unretained fixture frame");
       const input=market(timeframe,next+1,43_078.90);
-      return {...input,candles:input.candles.slice(-candleLimit)};
+      return candleLimit === undefined ? input : {...input,candles:input.candles.slice(-candleLimit)};
     },
     loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
   });
