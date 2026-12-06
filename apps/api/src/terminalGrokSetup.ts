@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {terminalSetupCandidates} from "@pulse/analysis";
 import type {AppConfig} from "@pulse/config";
-import {globalWaveOutlook,terminalRecoveryEvidence,type TerminalMarketSnapshot} from "@pulse/domain";
+import {globalSetupAdmission,globalWaveOutlook,terminalRecoveryEvidence,type TerminalMarketSnapshot} from "@pulse/domain";
 
 type Review=NonNullable<TerminalMarketSnapshot["setupReview"]>;
 type Vote={id:string;reason:string;model:string};
@@ -19,7 +19,7 @@ export function createTerminalGrokSetup(cfg:AppConfig,provider:typeof fetch=fetc
     const plans=candidates.map(({id,report})=>({id,plan:report.discretionaryPlan,reason:report.terminalSetup?.reason}));
     if(!plans.length){
       if(cached)reviews.delete(key);
-      return requested?{...snapshot,setupReview:{decision:"stand_aside",reason:"The current evidence has no eligible setup for Grok to choose.",model:null} satisfies Review}:snapshot;
+      return requested?{...snapshot,setupReview:{decision:"stand_aside",reason:"PULSE found no eligible setup to review.",model:null} satisfies Review}:snapshot;
     }
     const fingerprint=createHash("sha256").update(JSON.stringify([report.terminalSetup?.primaryCloseAt,plans])).digest("hex");
     let pending=cached?.fingerprint===fingerprint?cached.vote:undefined;
@@ -64,10 +64,16 @@ export function createTerminalGrokSetup(cfg:AppConfig,provider:typeof fetch=fetc
       if(requested)throw error;
       return snapshot;
     }
-    const selected=candidates.find(candidate=>candidate.id===vote.id);
-    const setupReview:Review={decision:selected?"selected":"stand_aside",reason:vote.reason,model:vote.model};
-    if(selected)return {...snapshot,setupReview,report:selected.report};
-    return {...snapshot,setupReview,report:{...report,scenario:undefined,discretionaryPlan:undefined,strategyMix:undefined,
-      terminalSetup:report.terminalSetup&&{...report.terminalSetup,bias:"neutral",rejection:"Grok reviewed the eligible setups and chose to stand aside."}}};
+    const payoff=(candidate:typeof candidates[number])=>{
+      const risk=globalSetupAdmission(candidate.report);
+      return risk.plannedWeightedRewardRisk??risk.firstObstacleRewardRisk??0;
+    };
+    // The PULSE selection has priority if still admitted. An advisory vote
+    // only breaks a technical payoff tie between qualified replacements.
+    const selected=candidates.find(candidate=>candidate.report===report)??[...candidates].sort((a,b)=>
+      payoff(b)-payoff(a)||Number(b.id===vote.id)-Number(a.id===vote.id))[0];
+    const setupReview:Review={decision:"selected",reason:vote.reason,model:vote.model,
+      opinion:vote.id==="stand_aside"?"cautious":vote.id===selected.id?"supports_selected":"prefers_other"};
+    return {...snapshot,setupReview,report:selected.report};
   };
 }

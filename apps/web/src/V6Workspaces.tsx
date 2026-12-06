@@ -23,6 +23,7 @@ import { routeSortRank } from "./routeChecks";
 import { ASSESSMENT_EVENT, currentOpportunityAssessment, isConfirmedSpotSetup, readOpportunityAssessments } from "./opportunityAssessment";
 import { createWalletPaidFetch, getInjectedProvider } from "./wallet";
 import { hasRecoverablePayment } from "./paymentRecovery";
+import {hasComplimentaryBilling} from "./complimentaryBilling";
 import {
   switchWalletNetwork,
   assertArcUsdcGasReserve,
@@ -4201,6 +4202,14 @@ export function AutopilotWorkspace({
   onAnalyzeCandidate?: (pair: string, timeframe: string) => void;
 }) {
   const [autopilotPage, setAutopilotPage] = useState("dashboard");
+  const [complimentaryOwner,setComplimentaryOwner]=useState<string|null>(null);
+  const complimentaryPass=Boolean(wallet&&complimentaryOwner===wallet.toLowerCase());
+  useEffect(()=>{
+    if(!wallet)return;
+    let current=true;
+    void hasComplimentaryBilling(wallet).then(enabled=>{if(current)setComplimentaryOwner(enabled?wallet.toLowerCase():null);});
+    return ()=>{current=false;};
+  },[wallet,autopilotPage]);
   const setupOpen = autopilotPage === "create" || autopilotPage === "edit";
   const setSetupOpen = (open: boolean) => setAutopilotPage(open ? (selectedVault ? "edit" : "create") : "dashboard");
   const [launchStage, setLaunchStage] = useState<number | null>(null);
@@ -5003,7 +5012,7 @@ export function AutopilotWorkspace({
           throw error;
         }
       }
-      if (networkKey === "arc" && needsActivationPass)
+      if (networkKey === "arc" && needsActivationPass && !await hasComplimentaryBilling(wallet))
         assertPaymentBalance(await fetchArcGatewayBalance(wallet), passPrice, "Gateway USDC", "Arc Mainnet");
       const policy = {
         pair,
@@ -5525,12 +5534,13 @@ export function AutopilotWorkspace({
     const prefix = WEB_NETWORKS[networkKey].route;
     const paidUrl = `${API_BASE}/${prefix}/v1/autopilot/pass/${plan}`;
     const paidBody = JSON.stringify({ owner: wallet, vault, ...(telegramDelivery ? { telegramDelivery } : {}) });
-    const recovering = await hasRecoverablePayment(networkKey, wallet, paidUrl, { method: "POST", body: paidBody }, localStorage);
-    const available = networkKey === "arc" && !recovering ? await fetchArcGatewayBalance(wallet) : fundingWalletBalance;
+    const complimentary=await hasComplimentaryBilling(wallet);
+    const recovering = !complimentary&&await hasRecoverablePayment(networkKey, wallet, paidUrl, { method: "POST", body: paidBody }, localStorage);
+    const available = networkKey === "arc" && !recovering && !complimentary ? await fetchArcGatewayBalance(wallet) : fundingWalletBalance;
     const paymentSource = networkKey === "arc" ? "Gateway" : "connected wallet";
-    if (!recovering && available === null) throw new Error(`PULSE could not verify your ${activeSettlementSymbol} payment balance. Refresh before purchasing the pass.`);
-    if (!recovering && available !== null && available < prices[plan]) throw new Error(`You need ${prices[plan].toFixed(2)} ${activeSettlementSymbol}; the ${paymentSource} has ${available.toLocaleString("en-US", { maximumFractionDigits: 6 })}.`);
-    const paidFetch = await createWalletPaidFetch(wallet, networkKey);
+    if (!recovering && !complimentary && available === null) throw new Error(`PULSE could not verify your ${activeSettlementSymbol} payment balance. Refresh before purchasing the pass.`);
+    if (!recovering && !complimentary && available !== null && available < prices[plan]) throw new Error(`You need ${prices[plan].toFixed(2)} ${activeSettlementSymbol}; the ${paymentSource} has ${available.toLocaleString("en-US", { maximumFractionDigits: 6 })}.`);
+    const paidFetch = await createWalletPaidFetch(wallet, networkKey,{complimentaryOnly:complimentary});
     const response = await paidFetch(paidUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -5792,12 +5802,12 @@ export function AutopilotWorkspace({
       : autopilotBalances.target.toLocaleString("en-US", {
           maximumSignificantDigits: 8,
         });
-  const passPrices = { "24h": aiPolicy?.commercialPass?.price24hUsd || 1.5, "7d": aiPolicy?.commercialPass?.price7dUsd || 10.5, "30d": aiPolicy?.commercialPass?.price30dUsd || 45 };
+  const passPrices = complimentaryPass?{"24h":0,"7d":0,"30d":0}:{ "24h": aiPolicy?.commercialPass?.price24hUsd || 1.5, "7d": aiPolicy?.commercialPass?.price7dUsd || 10.5, "30d": aiPolicy?.commercialPass?.price30dUsd || 45 };
   const passPrice = passPrices[selectedPassPlan];
   const needsActivationPass = !selectedVault || !passActive;
   const { requiredWalletFunds, passFundingUnavailable, passFundingInsufficient } = autopilotFundingState({
     network: networkKey, depositRequired: reusingFundedVault ? 0 : capitalNumber,
-    walletBalance: fundingWalletBalance, needsPass: needsActivationPass, passPrice, gatewayBalance: autopilotBalances.gateway,
+    walletBalance: fundingWalletBalance, needsPass: needsActivationPass&&!complimentaryPass, passPrice, gatewayBalance: autopilotBalances.gateway,
   });
   const editNotReady = autopilotPage === "edit" && Boolean(activeStrategy) && editConfiguration?.scope !== editScope;
   const startDisabled =

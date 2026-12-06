@@ -3,12 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { Router, type Request, type RequestHandler } from "express";
 import {createTerminalHistoryRoutes} from "./terminalHistoryRoutes.js";
 import { z } from "zod";
-import { getNetwork, usdToAtomic, type AppConfig, type NetworkKey } from "@pulse/config";
+import { getNetwork, isComplimentaryTestWallet,usdToAtomic, type AppConfig, type NetworkKey } from "@pulse/config";
 import { type SettlementRequest, validateSignedPayment } from "@pulse/payments";
 import { terminalFrameProfile, type TerminalMarketSnapshot, type TerminalRadarState, type TerminalRadarDefinition } from "@pulse/domain";
 import { paymentPayer } from "./arcBudget.js";
 import { asyncRoute } from "./httpResilience.js";
-import { applyTerminalPositionEvent, appendTerminalActivity, terminalAccess, terminalDurationMs, type TerminalDuration, type TerminalPosition } from "./terminalStore.js";
+import { applyTerminalPositionEvent, appendTerminalActivity, terminalDurationMs, type TerminalDuration, type TerminalPosition } from "./terminalStore.js";
 import { registerTerminalRuntime, terminalLimits, TerminalRuntime, TerminalRadarRequestConflictError, type TerminalDependencies } from "./terminalRuntime.js";
 import { TerminalPayments } from "./terminalPayments.js";
 import { replayTerminalRadar, TerminalMarketSourceUnavailableError } from "@pulse/analysis";
@@ -86,8 +86,8 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
   }));
   beforePayment.use("/v1/terminal", guard);
   beforePayment.get("/v1/terminal/workspace", asyncRoute(async (_req, res) => { return res.json(await runtime!.workspace(res.locals.terminalOwner)); }));
-  beforePayment.get("/v1/terminal/access", asyncRoute(async (_req, res) => { const value = await runtime!.store.get(res.locals.terminalOwner), serverNow = runtime!.now(); return res.json({ ...terminalAccess(value, serverNow), serverNow }); }));
-  const active: RequestHandler = asyncRoute(async (_req, res, next) => { if (!terminalAccess(await runtime!.store.get(res.locals.terminalOwner), runtime!.now()).active) return res.status(403).json({ error: "An active Trading Terminal pass is required", code: "terminal_pass_required" }); return next(); });
+  beforePayment.get("/v1/terminal/access", asyncRoute(async (_req, res) => { const value = await runtime!.store.get(res.locals.terminalOwner), serverNow = runtime!.now(); return res.json({ ...runtime!.access(value, serverNow), serverNow }); }));
+  const active: RequestHandler = asyncRoute(async (_req, res, next) => { if (!runtime!.access(await runtime!.store.get(res.locals.terminalOwner)).active) return res.status(403).json({ error: "An active Trading Terminal pass is required", code: "terminal_pass_required" }); return next(); });
   beforePayment.get("/v1/terminal/quote", active, asyncRoute(async (req, res) => {
     const parsed = z.object({ instId: marketSchema.shape.instId }).strict().safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: "Choose one exact supported Spot asset. A current quote does not depend on the chart timeframe.", code: "terminal_quote_asset_required" });
@@ -194,7 +194,7 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
     const input = z.object({ paused: z.boolean().optional(), telegram: z.boolean().optional() }).strict().refine(v => v.paused !== undefined || v.telegram !== undefined).parse(req.body), owner = res.locals.terminalOwner;
     const before = await runtime!.store.get(owner), subject = before[collection].find(item => item.id === req.params.id);
     if (!subject) return res.status(404).json({ error: "Terminal record not found" });
-    if ((input.paused === false || input.telegram === true) && !terminalAccess(before, runtime!.now()).active) return res.status(403).json({ error: "Renew access to resume monitoring or enable notifications" });
+    if ((input.paused === false || input.telegram === true) && !runtime!.access(before).active) return res.status(403).json({ error: "Renew access to resume monitoring or enable notifications" });
     if (collection !== "positions" && input.paused === false && ["expired", "invalidated", "completed", "failed", "entry_observed"].includes("state" in subject ? subject.state : "")) return res.status(409).json({ error: "This record ended; resuming cannot revive its opportunity" });
     await runtime!.store.mutate(owner, value => { const current = value[collection].find(item => item.id === req.params.id)!; Object.assign(current, input); if (input.paused === true || input.telegram === false) for (const delivery of value.deliveries) if (delivery.subjectId === current.id && delivery.state === "queued") delivery.state = "cancelled"; });
     return res.json(await runtime!.workspace(owner));
@@ -242,7 +242,7 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
   }));
   beforePayment.post("/v1/terminal/telegram", asyncRoute(async (req, res) => {
     const input = z.object({ enabled: z.boolean(), events: z.array(z.enum(allowedEvents)).max(allowedEvents.length) }).strict().parse(req.body), owner = res.locals.terminalOwner;
-    if (input.enabled && (!terminalAccess(await runtime!.store.get(owner), runtime!.now()).active || !await runtime!.recipient(owner))) return res.status(409).json({ error: "Link this wallet in the PULSE Telegram bot, confirm its address there, and activate a Terminal pass before enabling alerts", code: "terminal_telegram_link_required" });
+    if (input.enabled && (!runtime!.access(await runtime!.store.get(owner)).active || !await runtime!.recipient(owner))) return res.status(409).json({ error: "Link this wallet in the PULSE Telegram bot, confirm its address there, and activate a Terminal pass before enabling alerts", code: "terminal_telegram_link_required" });
     if (input.enabled && !input.events.length) return res.status(400).json({ error: "Choose at least one Telegram alert type before enabling notifications", code: "terminal_telegram_events_required" });
     await runtime!.store.mutate(owner, value => {
       const events = [...new Set(input.events)], changed = value.telegram.enabled !== input.enabled || JSON.stringify([...value.telegram.events].sort()) !== JSON.stringify([...events].sort());
@@ -312,10 +312,11 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
   }));
   beforePayment.post("/v1/terminal/pass/:duration", asyncRoute(async (req, res, next) => {
     const duration = durationSchema.parse(req.params.duration), { requestId } = z.object({ requestId: requestIdSchema }).strict().parse(req.body), network = networkFor(req), owner = res.locals.terminalOwner;
+    if(isComplimentaryTestWallet(cfg,owner))return res.json({complimentary:true,access:runtime!.access(await runtime!.store.get(owner))});
     if (!["xlayer", "base", "arbitrum"].includes(network)) return res.status(422).json({ error: "Terminal passes currently accept the listed X Layer, Base and Arbitrum USDT/USDC routes. Choose one of those payment networks." });
     const header = req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "", workspace = await runtime!.store.get(owner), identity = header ? paymentHash(network, header) : null;
     const old = workspace.grants.find(g => g.requestId === requestId || identity && g.paymentId === identity);
-    if (old) { if (old.duration !== duration) return res.status(409).json({ error: "Purchase identity belongs to another pass duration" }); return res.json({ recovered: true, grant: old, access: terminalAccess(workspace, runtime!.now()) }); }
+    if (old) { if (old.duration !== duration) return res.status(409).json({ error: "Purchase identity belongs to another pass duration" }); return res.json({ recovered: true, grant: old, access: runtime!.access(workspace) }); }
     const pending = workspace.pendingPurchases?.find(purchase => purchase.requestId === requestId || identity && purchase.paymentId === identity);
     if (pending) {
       if (pending.duration !== duration || pending.requestId !== requestId) return res.status(409).json({ error: "Original payment belongs to a different purchase", code: "terminal_payment_request_mismatch", doNotPayAgain: true });

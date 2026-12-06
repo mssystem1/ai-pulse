@@ -7,10 +7,10 @@ type Challenge = { owner: string; message: string; expiresAt: number };
 export type TerminalSession = { owner: string; expiresAt: number };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export class TerminalAuth {
-  constructor(private store: TerminalStore, private origin: string) {}
+  constructor(private store: TerminalStore, private origin: string, private testAccess = false) {}
   async challenge(wallet: string, now = Date.now()) {
     const owner = terminalOwner(wallet), challengeId = randomBytes(24).toString("base64url"), expiresAt = now + 5 * 60_000;
-    const message = ["PULSE Trading Terminal access", "", `Origin: ${new URL(this.origin).origin}`, `Wallet: ${owner}`, `Nonce: ${challengeId}`, `Expires: ${new Date(expiresAt).toISOString()}`, "", "Sign in to your private Trading Terminal workspace across supported payment networks. This signature does not authorize a payment, order, transfer or automatic renewal."].join("\n");
+    const message = [this.testAccess ? "PULSE complimentary test access" : "PULSE Trading Terminal access", "", `Origin: ${new URL(this.origin).origin}`, `Wallet: ${owner}`, `Nonce: ${challengeId}`, `Expires: ${new Date(expiresAt).toISOString()}`, "", this.testAccess ? "Verify the test wallet for complimentary PULSE services. This signature does not authorize a payment, order or transfer." : "Sign in to your private Trading Terminal workspace across supported payment networks. This signature does not authorize a payment, order, transfer or automatic renewal."].join("\n");
     await this.store.storage.write(this.store.key("challenge", challengeId), { owner, message, expiresAt } satisfies Challenge, 300);
     return { challengeId, message, expiresAt: new Date(expiresAt).toISOString() };
   }

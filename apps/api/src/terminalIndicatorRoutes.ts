@@ -4,7 +4,7 @@ import { indicatorMarketCatalog, parseIndicatorPackage, exportIndicatorPackage, 
 import type { TerminalRuntime } from "./terminalRuntime.js";
 import { TerminalStore, type TerminalIndicatorPublication } from "./terminalStore.js";
 import { asyncRoute } from "./httpResilience.js";
-import type { AppConfig } from "@pulse/config";
+import {isComplimentaryTestWallet,type AppConfig} from "@pulse/config";
 import { z } from "zod";
 import { BUILTIN_INDICATOR_DEPLOYMENTS } from "@pulse/market";
 import { terminalAccess } from "./terminalStore.js";
@@ -23,7 +23,7 @@ export function createTerminalIndicatorRoutes(runtime: Pick<TerminalRuntime, "st
   const versions = new TerminalStore(runtime.store.storage, runtime.store.key("indicator-version-registry", "v1"), 3650);
   const seeds = indicatorMarketCatalog();
   const checkout = createIndicatorCommerceRoutes(runtime, dependencies);
-  const summary = (item: TerminalIndicatorPublication, owner: string, owned = false) => ({ ...Object.fromEntries(Object.entries(item).filter(([key]) => key !== "packageRef")), publisherName: item.author, canDelete: item.publisher === owner, entitled: !item.offer || item.publisher === owner || owned, hosted: true, publication: item.registration ? { ...item.registration, registered: true } : { chainId: 196, registered: false } });
+  const summary = (item: TerminalIndicatorPublication, owner: string, owned = false) => ({ ...Object.fromEntries(Object.entries(item).filter(([key]) => key !== "packageRef")), publisherName: item.author, canDelete: item.publisher === owner, entitled: !item.offer || item.publisher === owner || owned || isComplimentaryTestWallet(runtime.cfg,owner), hosted: true, publication: item.registration ? { ...item.registration, registered: true } : { chainId: 196, registered: false } });
   const catalogSummary = async (item: TerminalIndicatorPublication, owner: string, owned = false) => {
     const result = summary(item, owner, owned) as Record<string, unknown>;
     if (CALCULATION_KINDS.has(String(item.calculation))) return result;
@@ -84,7 +84,7 @@ export function createTerminalIndicatorRoutes(runtime: Pick<TerminalRuntime, "st
   }));
   router.post("/v1/terminal/indicators", asyncRoute(async (req, res) => {
     if (!req.body || !Object.hasOwn(req.body, "manifest") || Object.keys(req.body).some(key => !["manifest", "offer"].includes(key))) return res.status(400).json({ error: "Provide one portable indicator manifest and optional creator offer" });
-    if (runtime.cfg && !terminalAccess(await runtime.store.get(res.locals.terminalOwner), runtime.now()).active) return res.status(403).json({ error: "An active Terminal pass is required to publish" });
+    if (runtime.cfg && !terminalAccess(await runtime.store.get(res.locals.terminalOwner), runtime.now(),isComplimentaryTestWallet(runtime.cfg,res.locals.terminalOwner)).active) return res.status(403).json({ error: "An active Terminal pass is required to publish" });
     let manifest;
     try { manifest = parseIndicatorPackage(req.body.manifest); } catch (error) { return res.status(400).json({ error: error instanceof Error ? error.message : "Invalid indicator package" }); }
     let offer;

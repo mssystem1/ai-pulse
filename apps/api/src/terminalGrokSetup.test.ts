@@ -11,7 +11,7 @@ const fixture=JSON.parse(gunzipSync(readFileSync(new URL("../../../packages/anal
 const report=prepareGlobalReport({...fixture,tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:"primary-close"});
 const snapshot:TerminalMarketSnapshot={version:"terminal-market-v1",instId:"BTC-USDT",timeframe:"1H",observedAt:Date.parse(report.snapshot.observedAt),report,tools:{} as TerminalMarketSnapshot["tools"],observations:[],sources:[]};
 
-test("Grok selects an actual validated setup, and identical market refreshes reuse one call",async()=>{
+test("Grok reviews a validated setup, and identical market refreshes reuse one call",async()=>{
   const expected=terminalSetupCandidates(report)[0]?.discretionaryPlan;
   assert.equal(expected?.side,"long");
   assert.equal(expected.entry,41540.7);
@@ -26,6 +26,7 @@ test("Grok selects an actual validated setup, and identical market refreshes reu
   assert.strictEqual(await review("owner",snapshot,false,reserve),snapshot);
   const [first,retry]=await Promise.all([review("owner",snapshot,true,reserve),review("owner",snapshot,true,reserve)]);
   assert.equal(first.setupReview?.decision,"selected");
+  assert.equal(first.setupReview?.opinion,"supports_selected");
   assert.deepEqual(first.report.discretionaryPlan,expected);
   assert.deepEqual(first,retry);
   assert.deepEqual(await review("owner",snapshot,false,reserve),first);
@@ -34,17 +35,18 @@ test("Grok selects an actual validated setup, and identical market refreshes reu
   assert.equal(reservations,1);
 });
 
-test("Grok can decline a technical entry but cannot introduce an unsourced plan",async()=>{
+test("Grok can flag caution without vetoing a PULSE-qualified plan or supplying prices",async()=>{
   let id="made-up";
   const review=createTerminalGrokSetup(loadConfig(),async()=>Response.json({choices:[{message:{content:JSON.stringify({id,reason:"The market is extended."})}}]}));
   const reserve=async()=>{};
   await assert.rejects(review("owner",snapshot,true,reserve),/invalid setup selection/);
   id="stand_aside";
   const result=await review("owner",snapshot,true,reserve);
-  assert.equal(result.setupReview?.decision,"stand_aside");
-  assert.equal(result.report.discretionaryPlan,undefined);
-  assert.equal(result.report.scenario,undefined);
-  assert.equal(globalDecision(result.report).limitPlanReady,false);
+  assert.equal(result.setupReview?.decision,"selected");
+  assert.equal(result.setupReview?.opinion,"cautious");
+  assert.deepEqual(result.report.discretionaryPlan,snapshot.report.discretionaryPlan);
+  assert.deepEqual(result.report.scenario,snapshot.report.scenario);
+  assert.equal(globalDecision(result.report).limitPlanReady,true);
   assert.ok(snapshot.report.discretionaryPlan);
 });
 

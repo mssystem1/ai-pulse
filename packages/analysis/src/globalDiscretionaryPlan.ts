@@ -37,7 +37,7 @@ export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Par
 }
 
 /** Produce a short list of independently qualified plans from the primary
- * close. The model can select an ID or decline the evidence. */
+ * close for the planner and its advisory review. */
 export function terminalSetupCandidates(report:GlobalReport){
   const setup=report.terminalSetup,primaryCloseAt=setup?.primaryCloseAt;
   if(!setup||primaryCloseAt===undefined||report.scenario?.state==="entry_observed")return [];

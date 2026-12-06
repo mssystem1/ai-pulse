@@ -22,7 +22,7 @@ export type PaymentReceipt = Readonly<{
     scope: "l1" | "l2" | "gateway" | "mock" | "telegram";
     parentChainStatus?: "unknown";
   }>;
-  settlementTx?: string; createdAt: string; verifiedAt: string; settledAt: string;
+  settlementTx?: string; complimentary?:true; createdAt: string; verifiedAt: string; settledAt: string;
   reportId?: string; completedAt?: string;
   failureState?: Readonly<{ stage: "failed_retriable" | "failed_terminal" | "manual_reconciliation"; detail?: string; at: string }>;
 }>;

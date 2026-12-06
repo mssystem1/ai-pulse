@@ -13,7 +13,7 @@ import type { IndicatorPaymentNetwork } from "./terminalIndicatorTypes.js";
 const seller = "0x" + "11".repeat(20), buyer = "0x" + "22".repeat(20), stranger = "0x" + "33".repeat(20);
 async function fixture(networks: IndicatorPaymentNetwork[] = ["base"], verifyReceipt?: typeof verifyTerminalPurchaseReceipt, graph = false) {
   let now = Date.now(), settlements = 0;
-  const cfg = { ...loadConfig(), NODE_ENV: "test" as const, X402_MOCK: true, FEATURE_TRADING_TERMINAL: true, FEATURE_BASE_PAYMENTS: true, FEATURE_ARBITRUM_PAYMENTS: true, enabledNetworks: networks };
+  const cfg = { ...loadConfig(), NODE_ENV: "test" as const, X402_MOCK: true, FEATURE_TRADING_TERMINAL: true, FEATURE_BASE_PAYMENTS: true, FEATURE_ARBITRUM_PAYMENTS: true, enabledNetworks: networks, TEST_WALLET_ADDRESS: buyer, TEST_WALLET_ADDRESS_X402: "1" as "0" | "1" };
   const store = new TerminalStore(new MemoryTerminalStorage(), randomUUID(), 180);
   for (const owner of [seller, buyer, stranger]) await store.mutate(owner, value => { grantTerminalPass(value, { requestId: randomUUID(), duration: "24h", priceUsd: "1.5", amountAtomic: "1500000", network: "base", asset: "USDC", paymentId: randomUUID(), purchasedAt: new Date(now).toISOString(), simulated: true }); });
   const app = express(); app.use(express.json({ limit: "1mb" })); app.use((req, res, next) => { res.locals.terminalOwner = req.get("x-owner") ?? buyer; (req as any).pulseNetworkKey = req.get("x-network") ?? "base"; next(); });
@@ -33,7 +33,7 @@ async function fixture(networks: IndicatorPaymentNetwork[] = ["base"], verifyRec
   const offer = { priceUsdc: "0.123456" }, published = await request("", "POST", { manifest, offer }, seller);
   assert.equal(published.status, 201); const item = (await published.json()).item;
   const quote = async (network: IndicatorPaymentNetwork = "base") => { const response = await request(`/${item.id}/quote`, "POST", { requestId: randomUUID(), network }); assert.equal(response.status, 201); return (await response.json()).quote; };
-  return { request, item, manifest, quote, store, settlements: () => settlements, advance: (ms: number) => now += ms, close: async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); } };
+  return { request, item, manifest, quote, store, cfg, settlements: () => settlements, advance: (ms: number) => now += ms, close: async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); } };
 }
 test("creator stablecoin prices preserve six decimals and reject malformed or excessive prices", () => {
   assert.equal(indicatorAtomic(indicatorOffer({ priceUsdc: "0.000001" },1000,.000001)!.priceUsdc), "1");
@@ -87,6 +87,27 @@ test("disabled creator checkout refuses a quote before any settlement", async ()
     const response = await f.request(`/${f.item.id}/quote`, "POST", { requestId: randomUUID(), network: "xlayer" });
     assert.equal(response.status, 503);
     assert.equal(f.settlements(), 0);
+  } finally { await f.close(); }
+});
+test("complimentary indicator mode opens a live listing without granting a paid receipt", async () => {
+  const f = await fixture();
+  try {
+    const quote = await f.quote();
+    f.cfg.TEST_WALLET_ADDRESS_X402 = "0";
+    const expected = {complimentary:true,entitled:true,listingPath:`/v1/terminal/indicators/${f.item.id}`};
+    const result = await f.request(`/${f.item.id}/quote`, "POST", { requestId: randomUUID(), network: "base" });
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), expected);
+    const oldQuote = await f.request(`/purchases/${quote.id}`, "POST", { requestId: quote.requestId }, buyer, "supplied-payment");
+    assert.equal(oldQuote.status, 200);
+    assert.deepEqual(await oldQuote.json(), expected);
+    const other = await f.request(`/${f.item.id}/quote`, "POST", { requestId: randomUUID(), network: "base" }, stranger);
+    assert.equal(other.status, 201);
+    assert.equal(f.settlements(), 0);
+    const {sales} = await (await f.request("/purchases", "GET", undefined, seller)).json();
+    assert.deepEqual(sales, []);
+    f.cfg.TEST_WALLET_ADDRESS_X402 = "1";
+    assert.equal((await f.request(`/purchases/${quote.id}`, "POST", { requestId: quote.requestId })).status, 402);
   } finally { await f.close(); }
 });
 test("definitive facilitator verification rejection releases only the unpaid authorization",async()=>{

@@ -26,6 +26,7 @@ export function terminalPassTime(workspace: AccessWorkspace | null, anchor: Term
   const unknown: TerminalPassTime = { active: false, remainingMs: null, seconds: null, text: "Time unavailable", now: null, queuedRenewals: 0 };
   if (!workspace || !anchor?.valid || anchor.owner !== workspace.owner.toLowerCase() || !Number.isFinite(monotonicNow) || monotonicNow < anchor.monotonicAt) return unknown;
   const expiresAt = Date.parse(workspace.access.expiresAt ?? ""), now = anchor.serverNow + monotonicNow - anchor.monotonicAt;
+  if(workspace.access.complimentary&&workspace.access.active)return {...unknown,active:true,text:"Complimentary access",now};
   if (!Number.isFinite(expiresAt) || !Number.isFinite(now)) return unknown;
   const remainingMs = Math.max(0, expiresAt - now), seconds = Math.ceil(remainingMs / 1000);
   const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), minutes = Math.floor(seconds % 3600 / 60), remainder = seconds % 60;

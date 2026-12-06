@@ -145,13 +145,14 @@ Actual registered cores are CVD(1), buyer participation(2) and weighted flow(3),
 
 Ask PULSE retains the selected source/indicator context. It uses `GROK_COPILOT_MODEL` when set, otherwise `GROK_MODEL`; AI explanations do not replace deterministic source/coverage and eligibility checks.
 
-**Build setup with Grok** lets the model select an eligible setup or stand aside. PULSE prices candidates from the completed primary candles and checks their entry, protection and exits against the latest market evidence. The selected setup is shown on the chart and can be followed under the same rules as a technical setup. An explicit review uses the daily Terminal AI allowance. Market refresh uses the previous choice while its candidate evidence matches.
+**Review with Grok** adds a second opinion to the PULSE selection. PULSE checks the completed primary candles, the entry and stop, current market evidence, and the room to staged exits. When its selected setup still qualifies, PULSE keeps it. For equally ranked replacements that already pass every check, PULSE can use Grok’s preference to break a tie. Grok can flag caution and explain its view. An explicit review uses the daily Terminal AI allowance. Market refresh reuses a review while the candidate evidence matches.
 
 ## Access and configuration
 
 | Variable | Default | Purpose |
 | --- | ---: | --- |
 | `FEATURE_TRADING_TERMINAL` | `0` | Enables this product/API. Use `1` for full feature testing. |
+| `TEST_WALLET_ADDRESS_X402` | `1` | Set to `0` to give the verified `TEST_WALLET_ADDRESS` complimentary Terminal access and installation of live paid indicator listings. |
 | `PRICE_TERMINAL_PASS_24H` | `1.50` | 24-hour pass price |
 | `PRICE_TERMINAL_PASS_7D` | `10.50` | 7-day pass price |
 | `PRICE_TERMINAL_PASS_30D` | `45.00` | 30-day pass price |

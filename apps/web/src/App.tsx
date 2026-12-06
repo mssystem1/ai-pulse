@@ -56,6 +56,7 @@ import {
 import { connectCircleWallet, isCircleWalletConnected, restoreCircleWallet } from "./circleWallet";
 import { selectAppKitNetwork } from "./appkit";
 import { hasRecoverablePayment } from "./paymentRecovery";
+import {hasComplimentaryBilling} from "./complimentaryBilling";
 import { startTerminalPolling } from "./terminalPolling";
 
 type Tab = PulseTab;
@@ -662,9 +663,10 @@ export function App() {
       const canonicalPath = path.replace(/^\/(xlayer|base|arbitrum|arc|robinhood)(?=\/)/, "");
       const required = routePrices[canonicalPath];
       if (!Number.isFinite(required)) throw new Error("This service has no published price and cannot be purchased.");
-      const recovering = await hasRecoverablePayment(networkKey, wallet, `${API_BASE}${path}`, { method: "POST", body: JSON.stringify(body) }, localStorage);
+      const complimentary=await hasComplimentaryBilling(wallet);
+      const recovering = !complimentary&&await hasRecoverablePayment(networkKey, wallet, `${API_BASE}${path}`, { method: "POST", body: JSON.stringify(body) }, localStorage);
       // Always refresh balances right before pay
-      const [bal, gateway] = await Promise.all([
+      const [bal, gateway] = complimentary?[balances,gatewayBalance]:await Promise.all([
         fetchNetworkBalances(wallet, networkKey, true).catch(error => { if (!recovering) throw error; return balances; }),
         networkKey === "arc" ? fetchArcGatewayBalance(wallet).catch(error => { if (!recovering) throw error; return null; }) : Promise.resolve(null),
       ]);
@@ -672,7 +674,7 @@ export function App() {
       setGatewayBalance(gateway);
       const spendable = networkKey === "arc" ? gateway || 0 : bal?.payment;
       try {
-        if (!recovering) assertPaymentBalance(spendable, required, network.payment.symbol, network.label);
+        if (!recovering&&!complimentary) assertPaymentBalance(spendable, required, network.payment.symbol, network.label);
       } catch (balanceError) {
         setNeedUsdt(true);
         setNeededUsdt(required);
@@ -680,8 +682,8 @@ export function App() {
         throw balanceError;
       }
 
-      setPaymentProgress(recovering ? "Recovering your saved payment. No new payment signature is requested." : "Open your wallet and sign the x402 payment. A report job exists only after the signature is accepted.");
-      const paidFetch = await createWalletPaidFetch(wallet, networkKey);
+      setPaymentProgress(complimentary?"Opening complimentary test access…":recovering ? "Recovering your saved payment. No new payment signature is requested." : "Open your wallet and sign the x402 payment. A report job exists only after the signature is accepted.");
+      const paidFetch = await createWalletPaidFetch(wallet, networkKey,{complimentaryOnly:complimentary});
       const telegramDelivery = new URLSearchParams(window.location.search).get("tg");
       const res = await paidFetch(`${API_BASE}${path}`, {
         method: "POST",
@@ -689,7 +691,7 @@ export function App() {
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
-      setPaymentProgress("Payment accepted. Creating your recoverable report job…");
+      setPaymentProgress(complimentary?"Creating your complimentary report…":"Payment accepted. Creating your recoverable report job…");
       if (!res.ok) {
         throw new Error(
           typeof data === "object" && data

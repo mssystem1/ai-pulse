@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { API_BASE, apiGet } from "./api";
 import { assertPaymentBalance, fetchArcGatewayBalance, fetchNetworkBalances, WEB_NETWORKS, type WebNetworkKey } from "./networks";
 import { hasRecoverablePayment } from "./paymentRecovery";
+import {hasComplimentaryBilling} from "./complimentaryBilling";
 import { clearJobRecovery, readJobRecovery, saveJobRecovery } from "./jobRecovery";
 import { createWalletPaidFetch } from "./wallet";
 import { PredictionAnalysisReport } from "./Report";
@@ -138,12 +139,13 @@ export function PredictionWorkspace({ networkKey, wallet, lang, prices, onNeedWa
     try {
       const paidUrl = `${API_BASE}/${network.route}${route}`;
       const paidBody = JSON.stringify({ primaryMarketId: selected.id, additionalMarketIds: [], lang, userNote: note || undefined });
-      const recovering = await hasRecoverablePayment(networkKey, wallet, paidUrl, { method: "POST", body: paidBody }, localStorage);
-      if (!recovering) {
+      const complimentary=await hasComplimentaryBilling(wallet);
+      const recovering = !complimentary&&await hasRecoverablePayment(networkKey, wallet, paidUrl, { method: "POST", body: paidBody }, localStorage);
+      if (!recovering&&!complimentary) {
         const [balances, gateway] = await Promise.all([fetchNetworkBalances(wallet, networkKey, true), networkKey === "arc" ? fetchArcGatewayBalance(wallet) : Promise.resolve(null)]);
         assertPaymentBalance(networkKey === "arc" ? gateway : balances.payment, prices[route], network.payment.symbol, network.label);
       }
-      const paidFetch = await createWalletPaidFetch(wallet, networkKey);
+      const paidFetch = await createWalletPaidFetch(wallet, networkKey,{complimentaryOnly:complimentary});
       const telegramDelivery = new URLSearchParams(window.location.search).get("tg");
       const response = await paidFetch(paidUrl, {
         method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", ...(telegramDelivery ? { "PULSE-TELEGRAM-DELIVERY": telegramDelivery } : {}) },

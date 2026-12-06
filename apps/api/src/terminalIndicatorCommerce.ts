@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Router, type RequestHandler } from "express";
 import { z } from "zod";
-import { getNetwork, type AppConfig } from "@pulse/config";
+import { getNetwork, isComplimentaryTestWallet, type AppConfig } from "@pulse/config";
 import { parseIndicatorPackage, type IndicatorManifest } from "@pulse/domain";
 import { createPaymentGate, validateSignedPayment, type SettlementRequest } from "@pulse/payments";
 import { paymentPayer } from "./arcBudget.js";
@@ -89,6 +89,8 @@ export function createIndicatorCommerceRoutes(runtime: CommerceRuntime, deps: In
     return { purchases: publicPurchases, sales: publicSales };
   };
   const owned = async (owner: string, listingId: string) => (await commerce.get(owner)).indicatorPurchases?.find(p => p.listingId === listingId && p.state === "granted");
+  const liveListing = async (listingId: string) => (await registry.get(INDICATOR_REGISTRY_OWNER)).indicatorPublications?.find(item => item.id === listingId);
+  const complimentaryListing = (id: string) => ({ complimentary: true, entitled: true, listingPath: `/v1/terminal/indicators/${encodeURIComponent(id)}` });
   const finish = async (owner: string, quoteId: string, receipt: { settlementTx?: string; settledAt: string }) => {
     const original = (await commerce.get(owner)).indicatorPurchases?.find(p=>p.id===quoteId);
     if(!original)throw Error("Original service purchase is unavailable");
@@ -121,6 +123,11 @@ export function createIndicatorCommerceRoutes(runtime: CommerceRuntime, deps: In
   router.post("/v1/terminal/indicators/:id/quote", asyncRoute(async (req, res) => {
     if (!cfg) return res.status(503).json({ error: "Creator checkout is not configured; no payment requested" });
     const input = z.object({ requestId, network: z.enum(["xlayer","base","arbitrum"]) }).strict().parse(req.body), owner = String(res.locals.terminalOwner).toLowerCase();
+    if (isComplimentaryTestWallet(cfg, owner)) {
+      const item = await liveListing(String(req.params.id));
+      if (!item) return res.status(404).json({ error: "Indicator listing not found" });
+      return res.json(complimentaryListing(item.id));
+    }
     if (!indicatorPaymentNetworks(cfg).some(n=>n.key===input.network))return res.status(503).json({error:"The selected stablecoin payment route is disabled or unavailable; no payment requested"});
     if (!terminalAccess(await runtime.store.get(owner), runtime.now()).active) return res.status(403).json({ error: "An active Terminal pass is required to buy managed indicator installation" });
     if (await owned(owner, String(req.params.id))) return res.status(409).json({ error: "This wallet already purchased this version. Restore its installation; do not pay again.", entitled: true });
@@ -129,7 +136,7 @@ export function createIndicatorCommerceRoutes(runtime: CommerceRuntime, deps: In
       if (existing.listingId !== req.params.id || existing.network !== input.network) return res.status(409).json({ error: "Request identity belongs to another indicator" });
       return res.json({ quote: publicIndicatorPurchase({ ...existing, publisherName: await originalPublisherName(existing) }, cfg.BASE_URL) });
     }
-    const item = (await registry.get(INDICATOR_REGISTRY_OWNER)).indicatorPublications?.find(item => item.id === req.params.id);
+    const item = await liveListing(String(req.params.id));
     if (!item?.offer) return res.status(404).json({ error: "Paid indicator listing not found; free packages need no purchase" });
     if(Number(item.offer.priceUsdc)<cfg.INDICATOR_MARKET_MIN_PRICE_USDC||Number(item.offer.priceUsdc)>cfg.INDICATOR_MARKET_MAX_PRICE_USDC)return res.status(422).json({error:"This listing price is outside current settlement limits. Ask the creator for a new version; no payment requested."});
     const now = runtime.now(), asset = getNetwork(input.network).paymentAsset.address!;
@@ -160,6 +167,11 @@ export function createIndicatorCommerceRoutes(runtime: CommerceRuntime, deps: In
     if (!purchase || !cfg || purchase.requestId !== input.requestId) return res.status(404).json({ error: "Reviewed quote not found for this wallet" });
     if (purchase.state === "granted") return res.json(await finish(owner, purchase.id, { settlementTx: purchase.settlementTx, settledAt: purchase.grantedAt! }));
     if (purchase.state !== "quoted") return res.status(409).json({ error: "Original payment needs recovery; do not pay again", doNotPayAgain: true });
+    if (isComplimentaryTestWallet(cfg, owner)) {
+      const item = await liveListing(purchase.listingId);
+      if (!item || item.sha256 !== purchase.sha256) return res.status(409).json({ error: "Listing changed or was removed" });
+      return res.json(complimentaryListing(item.id));
+    }
     if (Date.parse(purchase.expiresAt) <= runtime.now()) return res.status(409).json({ error: "Quote expired before authorization. Review a new quote." });
     if ((req as SettlementRequest).pulseNetworkKey !== purchase.network) return res.status(422).json({ error: "Use the exact stablecoin network and resource in the reviewed quote" });
     if (!indicatorPaymentNetworks(cfg).some(n => n.key === purchase.network)) return res.status(503).json({ error: "This payment route is currently unavailable; preserve the quote and do not sign a payment" });

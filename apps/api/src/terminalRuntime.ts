@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AppConfig } from "@pulse/config";
+import {isComplimentaryTestWallet,type AppConfig} from "@pulse/config";
 import { createTerminalMarketSnapshot, advanceTerminalRadar, newTerminalRadar, restoreGlobalScenarioBoundPlan, advanceGlobalScenario, newGlobalScenario, isGlobalScenarioTerminal } from "@pulse/analysis";
 import { fetchTerminalTapeoutComponent, buildMarketContext, getTicker, type getHistoricalCandles } from "@pulse/market";
 import { globalSetupAdmission, terminalFrameProfile, type TerminalMarketSnapshot, type TerminalRadarDefinition, type TerminalRadarState, type TerminalTapeoutComponent } from "@pulse/domain";
@@ -114,6 +114,8 @@ export class TerminalRuntime {
     const url = cfg.QUEUE_PROVIDER === "redis" ? cfg.REDIS_URL : cfg.QUEUE_PROVIDER === "upstash_kv" ? cfg.KV_REST_API_URL : "";
     this.redis = url ? new StoreRedis(url, cfg.KV_REST_API_TOKEN) : null;
   }
+  access(workspace:TerminalWorkspace,now=this.now()) {return terminalAccess(workspace,now,isComplimentaryTestWallet(this.cfg,workspace.owner));}
+  private monitoringDueAt(workspace:TerminalWorkspace,now=this.now()) {return terminalMonitoringDueAt(workspace,now,isComplimentaryTestWallet(this.cfg,workspace.owner));}
   async snapshot(instId: string, timeframe: string) {
     const frame = terminalFrameProfile(timeframe).timeframe, key = `${instId}:${frame}`, now = this.now(), old = this.market.get(key);
     if (old && now - old.at < 15_000) return old.value;
@@ -224,7 +226,7 @@ export class TerminalRuntime {
     return linked?.wallet === owner ? id : null;
   }
   async workspace(owner: string) {
-    let value = await this.store.get(owner); if (!terminalAccess(value, this.now()).active && terminalMonitoringDueAt(value, this.now()) === 0) value = await this.store.mutate(owner, draft => suspendExpiredTerminal(draft, this.now()));
+    let value = await this.store.get(owner); if (!this.access(value, this.now()).active && this.monitoringDueAt(value, this.now()) === 0) value = await this.store.mutate(owner, draft => suspendExpiredTerminal(draft, this.now()));
     const configuration = inspectTelegramConfiguration();
     let linkUnavailable = false;
     const linked = await this.recipient(owner).catch(() => { linkUnavailable = true; return null; });
@@ -234,7 +236,7 @@ export class TerminalRuntime {
     const linkState = linkUnavailable || !configured && !this.deps.telegramRecipient ? "unavailable" as const : linked ? "linked" as const : "not_linked" as const;
     const watches = value.watches.map(({ report: _legacyReport, ...watch }) => watch);
     const serverNow = this.now();
-    return { ...value, watches, serverNow, access: terminalAccess(value, serverNow), telegram: { ...value.telegram, linked: Boolean(linked), configured, botUsername, botUrl, linkUrl: botUrl ? `${botUrl}?start=terminal_alerts` : null, linkState, linkedWallet: linked ? owner.toLowerCase() : null, nextStep: linkState === "unavailable" ? "Telegram delivery or wallet-link lookup is unavailable. Existing notification preferences are preserved." : linked ? "Choose alert types and enable Telegram notifications here. Also select Telegram on each setup, Radar or position you want to follow." : "Open the PULSE bot, link this exact wallet, sign the ownership message and confirm the address in Telegram. Return here and refresh the connection." }, limits: terminalLimits(this.cfg), execution: "journal-and-monitoring-only" };
+    return { ...value, watches, serverNow, access: this.access(value, serverNow), telegram: { ...value.telegram, linked: Boolean(linked), configured, botUsername, botUrl, linkUrl: botUrl ? `${botUrl}?start=terminal_alerts` : null, linkState, linkedWallet: linked ? owner.toLowerCase() : null, nextStep: linkState === "unavailable" ? "Telegram delivery or wallet-link lookup is unavailable. Existing notification preferences are preserved." : linked ? "Choose alert types and enable Telegram notifications here. Also select Telegram on each setup, Radar or position you want to follow." : "Open the PULSE bot, link this exact wallet, sign the ownership message and confirm the address in Telegram. Return here and refresh the connection." }, limits: terminalLimits(this.cfg), execution: "journal-and-monitoring-only" };
   }
   private publish(value: TerminalWorkspace, event: TerminalNotificationActivity, telegram: boolean, recipient: number | null) {
     if (value.activity.some(item => item.id === event.id)) return;
@@ -260,7 +262,7 @@ export class TerminalRuntime {
     const report = structuredClone(source.report);
     const reportRef = await this.store.saveWatchReport(owner, report, new Date(scenario.expiresAt).toISOString());
     return this.store.mutate(owner, value => {
-      if (!terminalAccess(value, now).active) throw new Error("An active Terminal pass is required");
+      if (!this.access(value, now).active) throw new Error("An active Terminal pass is required");
       if (value.watches.some(watch => watch.id === id)) return false;
       if (value.watches.filter(w => !w.paused && Date.parse(w.expiresAt) > now && !["invalidated", "expired", "completed", "entry_observed"].includes(w.state)).length >= this.cfg.TERMINAL_MAX_WATCHES) throw new Error("Active setup-watch limit reached");
       value.watches.push({ ...input, timeframe: source.timeframe, id, createdAt: new Date(now).toISOString(), expiresAt: new Date(scenario.expiresAt).toISOString(), paused: false, state: scenario.state, reason: scenario.reason ?? assessment.lines[0] ?? "The original setup policy is preserved.", nextEvent: terminalScenarioNext(scenario.state), reportRef, scenario, lastObservedAt: assessment.assessedAt });
@@ -285,7 +287,7 @@ export class TerminalRuntime {
     const snapshot = advanceTerminalRadar(definition, newTerminalRadar(definition), [], component, now);
     return this.store.mutate(owner, value => {
       if (retry(value)) return false;
-      if (!terminalAccess(value, this.now()).active) throw new Error("An active Terminal pass is required");
+      if (!this.access(value, this.now()).active) throw new Error("An active Terminal pass is required");
       if (expiresAt <= this.now()) throw new Error("This Radar deadline passed before creation was accepted");
       if (value.radars.filter(r => !r.paused && Date.parse(r.expiresAt) > now && !["completed", "failed", "expired"].includes(r.state)).length >= this.cfg.TERMINAL_MAX_RADARS) throw new Error("Active Market Radar limit reached");
       value.radars.push({ ...input, ...(input.requestId ? { creationHash } : {}), timeframe: frame.timeframe, id, createdAt: new Date(now).toISOString(), paused: false, state: snapshot.status, definition, snapshot, reason: snapshot.events.at(-1)?.reason ?? "Waiting for a new ordered event.", nextEvent: snapshot.next, lastObservedAt: new Date(now).toISOString() });
@@ -296,19 +298,19 @@ export class TerminalRuntime {
     const now = this.now(), token = randomUUID();
     const claimed = await this.store.mutate(owner, value => {
       if (value.monitoringLease && value.monitoringLease.until > now || now - (value.lastMonitorAt ?? 0) < this.cfg.TERMINAL_MONITOR_INTERVAL_MS) return false;
-      const due=terminalMonitoringDueAt(value,now);
+      const due=this.monitoringDueAt(value,now);
       if(due>now){if(value.nextMonitorAt!==due){value.nextMonitorAt=due;return;}return false;}
       value.monitoringLease = { token, until: now + 120_000 }; value.lastMonitorAt = now; value.nextMonitorAt = now + this.cfg.TERMINAL_MONITOR_INTERVAL_MS;
     });
     if (claimed.monitoringLease?.token !== token) return { skipped: true };
     try {
-      const access = terminalAccess(claimed, now), recipient = await this.recipient(owner);
+      const access = this.access(claimed, now), recipient = await this.recipient(owner);
       if (!access.active) {
         await this.store.mutate(owner, value => {
           if (!this.ownsMonitoringLease(value, token)) return false;
           // Checkout can renew access while recipient/source reads are pending.
           // The claimed copy cannot end a pass that is active in this CAS.
-          if (terminalAccess(value, this.now()).active) return false;
+          if (this.access(value, this.now()).active) return false;
           return suspendExpiredTerminal(value, this.now());
         });
       } else {
@@ -346,7 +348,7 @@ export class TerminalRuntime {
         }));
         await this.store.mutate(owner, value => {
           if (!this.ownsMonitoringLease(value, token)) return false;
-          if (!terminalAccess(value, this.now()).active) return false;
+          if (!this.access(value, this.now()).active) return false;
           for (const { watch, assessment, sourceReportUnavailable, error } of watches) {
             const current = value.watches.find(w => w.id === watch.id); if (!current || current.paused || current.lastObservedAt !== watch.lastObservedAt) continue;
             const bad = !assessment || assessment.blockers.some(b => ["history", "source_revised", "quote"].includes(b));
@@ -399,12 +401,12 @@ export class TerminalRuntime {
       }
       await this.deliver(owner, token);
       return { skipped: false };
-    } finally { await this.store.mutate(owner, value => { if (value.monitoringLease?.token !== token) return false; delete value.monitoringLease; value.nextMonitorAt=terminalMonitoringDueAt(value,this.now()); }); }
+    } finally { await this.store.mutate(owner, value => { if (value.monitoringLease?.token !== token) return false; delete value.monitoringLease; value.nextMonitorAt=this.monitoringDueAt(value,this.now()); }); }
   }
   async deliver(owner: string, monitoringToken?: string) {
     const now = this.now(), before = await this.store.get(owner);
     if (!before.deliveries.some(item => item.state === "queued" || item.state === "sending")) return;
-    if (!terminalAccess(before, now).active) { await this.store.mutate(owner, value => suspendExpiredTerminal(value, this.now())); return; }
+    if (!this.access(before, now).active) { await this.store.mutate(owner, value => suspendExpiredTerminal(value, this.now())); return; }
     const recipient = await this.recipient(owner);
     let selectedId: string | undefined;
     const prepared = await this.store.mutate(owner, value => {
@@ -413,7 +415,7 @@ export class TerminalRuntime {
       for (const item of value.deliveries) {
         if (item.state === "sending") { item.state = "uncertain"; item.error = "Delivery acknowledgement was interrupted; automatic resend is suppressed."; }
         const event = value.activity.find(e => e.id === item.eventId), subject = [...value.watches, ...value.radars, ...value.positions].find(s => s.id === item.subjectId);
-        const active = terminalAccess(value, this.now()).active;
+        const active = this.access(value, this.now()).active;
         if (item.state === "queued" && (!recipient || item.recipientId !== recipient || !value.telegram.enabled || !event || !terminalNotificationConsent(event, value.telegram.events) || (!active || event?.kind === "pass_expired" || !subject || subject.paused || !subject.telegram))) item.state = "cancelled";
       }
       const item = value.deliveries.find(d => d.state === "queued");
@@ -427,7 +429,7 @@ export class TerminalRuntime {
       // Recheck after asynchronous recipient lookup and preparation. Expiry
       // or revocation during either await must prevent the external send.
       const latest = await this.store.get(owner), subject = [...latest.watches,...latest.radars,...latest.positions].find(s=>s.id===item.subjectId);
-      if (!terminalAccess(latest,this.now()).active || !latest.telegram.enabled || !subject || subject.paused || !subject.telegram || !terminalNotificationConsent(event,latest.telegram.events)) {
+      if (!this.access(latest,this.now()).active || !latest.telegram.enabled || !subject || subject.paused || !subject.telegram || !terminalNotificationConsent(event,latest.telegram.events)) {
         await this.store.mutate(owner,value=>{const saved=value.deliveries.find(d=>d.id===item.id);if(!saved||saved.state!=="sending")return false;saved.state="cancelled";}); return;
       }
       const text = formatTerminalNotification(event);

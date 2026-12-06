@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { assertPaymentBalance, networkKeyForChainId, readPreferredNetwork, savePreferredNetwork, WEB_NETWORKS, switchWalletNetwork } from "./networks.js";
 import { createWalletPaidFetch, findOkxProvider, validatePaymentChallenge, walletProviderName, type InjectedProvider } from "./wallet.js";
+import { complimentaryWalletFetch } from "./complimentaryBilling.js";
+import { API_BASE } from "./api.js";
 
 test("persists the selected network across application starts", () => {
   const values = new Map<string, string>();
@@ -107,6 +109,37 @@ test("fails closed on unavailable or insufficient fresh payment balance before s
   assert.doesNotThrow(() => assertPaymentBalance(0.03, 0.03, "USDC", "Base"));
   assert.throws(() => assertPaymentBalance(undefined, 0.03, "USDC", "Base"), /Unable to verify/);
   assert.throws(() => assertPaymentBalance(0.029, 0.03, "USDC", "Base"), /Insufficient USDC/);
+});
+
+test("complimentary checkout signs ownership and aborts if standard billing resumes during the request", async () => {
+  const originalFetch = globalThis.fetch;
+  const owner = `0x${"b".repeat(40)}`;
+  const challengeId = "n".repeat(32);
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const message = ["PULSE complimentary test access", "", `Origin: ${new URL(API_BASE).origin}`, `Wallet: ${owner}`, `Nonce: ${challengeId}`, `Expires: ${expiresAt}`, "", "Verify the test wallet for complimentary PULSE services. This signature does not authorize a payment, order or transfer."].join("\n");
+  const token = "s".repeat(43);
+  let signed = 0, requestId: string | null = null;
+  globalThis.fetch = async (url, init) => {
+    const request = new URL(String(url));
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.has("PAYMENT-SIGNATURE"), false);
+    assert.equal(init?.redirect, "error");
+    if (request.pathname.endsWith("/challenge")) return Response.json({ challengeId, message, expiresAt });
+    if (request.pathname.endsWith("/verify")) return Response.json({ owner, token, expiresAt });
+    if (!headers.has("PULSE-TEST-SESSION")) {
+      requestId = headers.get("PULSE-TEST-REQUEST-ID");
+      return Response.json({code:"test_wallet_sign_in_required"}, {status:401});
+    }
+    assert.ok(requestId);
+    assert.equal(headers.get("PULSE-TEST-REQUEST-ID"), requestId);
+    assert.equal(headers.get("PULSE-TEST-SESSION"), token);
+    return Response.json({}, {status:402});
+  };
+  try {
+    const request = complimentaryWalletFetch(owner, async proof => { assert.equal(proof, message); signed++; return "proof"; });
+    await assert.rejects(() => request(`${API_BASE}/base/v1/analysis/spot/standard`, {method:"POST"}), /Complimentary access changed/);
+    assert.equal(signed, 1);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("indicator payments pin the reviewed creator, six-decimal amount, route and native stablecoin on every supported checkout network", () => {

@@ -410,6 +410,10 @@ The earlier fused, divergence, and event-risk routes remain in the codebase only
 
 Real backend stages are returned by `GET /v1/jobs/:jobId`. A recovery token lets the payer retrieve the completed report after refresh without paying again. A settled job may regenerate its deliverable within policy without creating a second payment.
 
+Set `TEST_WALLET_ADDRESS_X402=0` in the API environment to give the configured `TEST_WALLET_ADDRESS` complimentary PULSE reports, Trading Terminal, live paid indicator installations, and Autopilot AI passes. Link and confirm the same wallet in Telegram to use complimentary reports there. `1` is the default and restores standard checkout. Existing paid history remains available. Trading capital, network gas, and exchange fees follow their standard rules.
+
+The web app prompts for a wallet ownership signature when needed. API clients can POST the wallet address to `/v1/test-wallet/challenge`, sign the returned message, and POST the `challengeId` and `signature` to `/v1/test-wallet/verify`. Send the returned token as `PULSE-TEST-SESSION` to a paid report or Autopilot pass endpoint. Reuse the same `PULSE-TEST-REQUEST-ID` UUID when retrying the same request. Terminal routes use their regular signed-in wallet session.
+
 ## Polymarket data policy
 
 PULSE uses public Gamma, CLOB and Data API reads. No Polymarket API key is required for discovery, order books, prices, history, or public open interest.

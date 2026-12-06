@@ -1,4 +1,5 @@
 import { parseTerminalPlans, terminalUsdAtomic } from "./terminalPricing";
+import {complimentaryWalletFetch} from "./complimentaryBilling";
 
 const X_LAYER_ID = 196;
 const X_LAYER_HEX = "0xc4"; // 196
@@ -295,7 +296,7 @@ export async function selectWalletNetwork(key: import("./networks").WebNetworkKe
 /**
  * Browser x402 pay: user signs EIP-3009 auth with their wallet; no server private key.
  */
-export async function createWalletPaidFetch(userAddress: string, networkKey: import("./networks").WebNetworkKey = "xlayer", options?: { approvedAmounts?: Readonly<Record<string, string>>; expectedPayTo?: string; onPaymentAuthorization?: () => void }): Promise<typeof fetch> {
+export async function createWalletPaidFetch(userAddress: string, networkKey: import("./networks").WebNetworkKey = "xlayer", options?: { approvedAmounts?: Readonly<Record<string, string>>; expectedPayTo?: string; onPaymentAuthorization?: () => void; complimentaryOnly?:boolean }): Promise<typeof fetch> {
   const reviewedAmount = async (input: RequestInfo | URL) => {
     const path = canonicalPaidPath(input);
     if (/^\/v1\/terminal\/indicators\/purchases\/iqu_[a-f0-9]{32}$/.test(path)) {
@@ -318,7 +319,6 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
       import("./networks"),
     ]);
 
-  await selectWalletNetwork(networkKey);
   const selected = WEB_NETWORKS[networkKey];
 
   const account = userAddress as `0x${string}`;
@@ -327,6 +327,12 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
     chain: networkKey === "xlayer" ? xLayer : { id: selected.chainId, name: selected.label, nativeCurrency: selected.native, rpcUrls: { default: { http: [selected.rpc] } } },
     transport: custom(provider as never),
   });
+  const request=complimentaryWalletFetch(userAddress,message=>waitForWalletSignature(walletClient.signMessage({message})));
+  if(options?.complimentaryOnly)return async(input,init)=>{
+    const response=await request(input,init);
+    if(response.status===402)throw new Error("Complimentary access changed. Review the price before submitting again.");
+    return response;
+  };
 
   const signer = {
     address: account,
@@ -336,6 +342,7 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
       primaryType: string;
       message: Record<string, unknown>;
     }) {
+      await selectWalletNetwork(networkKey);
       return waitForWalletSignature((walletClient as unknown as {
         signTypedData: (a: unknown) => Promise<`0x${string}`>;
       }).signTypedData({
@@ -362,7 +369,7 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
       if (!navigator.locks) throw new Error(`${selected.label} payments require a browser with secure payment recovery support. Use a current browser over HTTPS.`);
       const { createRecoverablePaymentFetch } = await import("./paymentRecovery");
       return createRecoverablePaymentFetch(networkKey, userAddress, {
-        storage: localStorage, fetch,
+        storage: localStorage, fetch:request,
         exclusive: async (key, run) => await navigator.locks.request(key, run),
         sign: async (first, request) => {
           const body = await first.clone().json().catch(() => ({}));
@@ -373,7 +380,7 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
       });
     }
     return (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const first = await fetch(input, init);
+      const first = await request(input, init);
       if (first.status !== 402) return first;
       const body = await first.clone().json().catch(() => ({}));
       const required = http.getPaymentRequiredResponse((name) => first.headers.get(name), body);
@@ -382,7 +389,7 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
       options?.onPaymentAuthorization?.();
       const headers = new Headers(init?.headers);
       Object.entries(http.encodePaymentSignatureHeader(payload)).forEach(([name, value]) => headers.set(name, value));
-      return fetch(input, { ...init, headers });
+      return request(input, { ...init, headers });
     }) as typeof fetch;
   }
 
@@ -392,7 +399,7 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
   const core = new x402Client().register(selected.caip2, new ExactEvmScheme(signer));
   const http = new x402HTTPClient(core);
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const first = await fetch(input, init);
+    const first = await request(input, init);
     if (first.status !== 402) return first;
     const header = first.headers.get("PAYMENT-REQUIRED");
     const body = await first.clone().json().catch(() => ({}));
@@ -408,6 +415,6 @@ export async function createWalletPaidFetch(userAddress: string, networkKey: imp
     options?.onPaymentAuthorization?.();
     const headers = new Headers(init?.headers);
     Object.entries(http.encodePaymentSignatureHeader(payload)).forEach(([name, value]) => headers.set(name, value));
-    return fetch(input, { ...init, headers });
+    return request(input, { ...init, headers });
   }) as typeof fetch;
 }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { privateKeyToAccount } from "viem/accounts";
 import express from "express";
 import { z } from "zod";
 import type { AppConfig } from "@pulse/config";
@@ -64,6 +65,39 @@ test("Arc Stars checkout pins Risk Guard chain 5042, rejects indexed Global toke
   assert.ok(owned.every(job => job.receipt?.provider === "telegram_stars" && job.receipt.network === "telegram:stars"));
   assert.equal((await jobs.listByPayer("telegram:123", "xlayer")).length, 0);
 });
+test("only a confirmed Telegram link to the test wallet can request complimentary reports", async t => {
+  const env = { TELEGRAM_STARS_ENABLED: "1", TELEGRAM_STARS_GLOBAL_QUICK: "25" };
+  const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => { for (const key of Object.keys(env)) { if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; } });
+  const wallet = privateKeyToAccount(`0x${"15".repeat(32)}`);
+  const jobs = new MemoryJobStore();
+  const cfg = { FEATURE_TELEGRAM: true, NODE_ENV: "test", TEST_WALLET_ADDRESS: wallet.address, TEST_WALLET_ADDRESS_X402: "0", PAID_REGENERATION_MAX_ATTEMPTS: 2 } as AppConfig;
+  const calls: string[] = [];
+  const commerce = new TelegramCommerce(cfg, {jobs,reports:new MemoryReportStore(),wakeWorker:()=>{},validateGlobal:input=>input}, "fixture-token",
+    async (method) => { calls.push(method); return {result:"https://t.me/$fixture"}; }, () => "fixture-delivery",
+    {appUrl:"https://pulse.test",webhookSecret:"fixture-secret"});
+  const orderInput = {instId:"BTC-USDT",timeframe:"1D",lang:"en"};
+  const link = await commerce.walletLinks!.start(123);
+  const {message} = await commerce.walletLinks!.challenge(link.token,wallet.address);
+  await commerce.walletLinks!.signed(link.token,wallet.address,await wallet.signMessage({message}));
+  assert.equal((await commerce.createInvoice(123,"global-quick",orderInput)).complimentary,false);
+  await commerce.walletLinks!.confirm(123,link.id);
+  const orderId = randomUUID();
+  const order = await commerce.createInvoice(123,"global-quick",orderInput,"base",orderId);
+  assert.deepEqual(order,{orderId,complimentary:true,stars:0});
+  assert.deepEqual(await commerce.createInvoice(123,"global-quick",orderInput,"base",orderId),order);
+  const paid = await jobs.listByPayer("telegram:123","base");
+  assert.equal(paid.length,1);
+  assert.equal(paid[0].receipt?.complimentary,true);
+  assert.equal(paid[0].receipt?.amountAtomic,"0");
+  assert.equal((await commerce.tonMiniApp("https://pulse.test/ton",true).createInvoice(123,"global-quick",{...orderInput,instId:"TON-USDT"})).complimentary,true);
+  assert.deepEqual(calls,["createInvoiceLink"]);
+  assert.equal((await commerce.createInvoice(456,"global-quick",orderInput)).complimentary,false);
+  cfg.TEST_WALLET_ADDRESS_X402 = "1";
+  assert.equal((await commerce.createInvoice(123,"global-quick",orderInput)).complimentary,false);
+});
+
 test("Stars invoice, checkout, duplicate payment, account isolation, full report and refund flow", async () => {
   const env = { TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_BOT_USERNAME: "test_bot", TELEGRAM_WEBHOOK_SECRET: "test-secret", TELEGRAM_MINI_APP_URL: "https://pulse.test", TELEGRAM_TON_MINI_APP_ENABLED:"1",TELEGRAM_TON_MINI_APP_URL:"https://pulse.test/ton-miniapp", TELEGRAM_STARS_ENABLED: "1", TELEGRAM_STARS_GLOBAL_QUICK: "25", TELEGRAM_STARS_GLOBAL_PRO: "50", TELEGRAM_STARS_RISK_GUARD: "25", TELEGRAM_STARS_PREDICTION_QUICK: "25", TELEGRAM_STARS_PREDICTION_PRO: "50" };
   const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]])); Object.assign(process.env, env);

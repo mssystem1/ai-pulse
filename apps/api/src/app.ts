@@ -10,6 +10,7 @@ import { arcAutomationReadiness } from "./arcExecutionReadiness.js";
 import { createTradeAutomationRouter } from "./tradeAutomation.js";
 import { createGlobalAssessmentRouter, recheckSavedGlobalReport } from "./globalAssessmentRoutes.js";
 import { createTerminalRoutes } from "./terminalRoutes.js";
+import {complimentaryAuthorization,createTestWalletBilling} from "./testWalletBilling.js";
 import type { TerminalDependencies } from "./terminalRuntime.js";
 import { normalizeExecutionRpcUrls } from "./onchainDiscovery.js";
 import { autopilotPassTargetExists, createAutopilotAutomationRouter, grantAutopilotPass } from "./autopilotAutomation.js";
@@ -232,6 +233,8 @@ export function createApp(cfg: AppConfig, dependencies: {
 
   app.use(cors({ exposedHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"] }));
   app.use(express.json({ limit: "12mb" }));
+  const testBilling=createTestWalletBilling(cfg,terminal.runtime?.store);
+  app.use(testBilling.router);
   app.use(terminal.publicRouter);
   // A wallet-wide private journal is independent of the selected payment
   // network. Only purchase requests need the later canonical payment router.
@@ -301,6 +304,7 @@ export function createApp(cfg: AppConfig, dependencies: {
   });
 
   const brandDir = findBrandDir();
+  app.use(testBilling.identify);
   app.use("/brand", express.static(brandDir, { maxAge: "1d" }));
   app.use("/guides", express.static(findDocsDir(), { maxAge: "5m", fallthrough: false }));
 
@@ -1320,6 +1324,8 @@ export function createApp(cfg: AppConfig, dependencies: {
     if (req.method !== "POST" || !autopilotPassPaths.has(req.path)) return next();
     const parsed = AutopilotPassBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(buildX402InputRequired(req.path, parsed.error.issues));
+    const complimentary = complimentaryAuthorization(req);
+    if (complimentary && complimentary.owner !== parsed.data.owner.toLowerCase()) return res.status(403).json({ error: "The authorized wallet must own the selected Autopilot" });
     const network = ((req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer");
     if (network === "arc") {
       const readiness = await arcAutomationReadiness(cfg);
@@ -1344,6 +1350,7 @@ export function createApp(cfg: AppConfig, dependencies: {
   app.use((req, res, next) => {
     const route = cfg.routes[`${req.method.toUpperCase()} ${req.path}`];
     if (!route || route.free || route.priceUsd <= 0) return paymentGate(req, res, next);
+    if (complimentaryAuthorization(req)) return next();
     const network = getNetwork((req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer");
     const provider = cfg.X402_MOCK ? "mock" : network.paymentProvider;
     const signed = Boolean(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT"));
@@ -1365,13 +1372,14 @@ export function createApp(cfg: AppConfig, dependencies: {
         const network = ((req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer");
 
         if (network === "robinhood" && process.env.FEATURE_ROBINHOOD_TRADING !== "1") return res.status(422).json({ error: "Robinhood Autopilot is awaiting execution readiness checks" });
-        const payer = paymentPayer(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT"));
-        if (!cfg.X402_MOCK && (!payer || payer !== parsed.data.owner.toLowerCase())) return res.status(403).json({ error: "The paying wallet must own the selected Autopilot" });
+        const complimentary=complimentaryAuthorization(req);
+        const payer = complimentary?.owner??paymentPayer(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT"));
+        if ((complimentary||!cfg.X402_MOCK) && (!payer || payer !== parsed.data.owner.toLowerCase())) return res.status(403).json({ error: "The authorized wallet must own the selected Autopilot" });
         const settledTransaction = (req as SettlementRequest).pulseSettlement?.result?.transaction;
         const authorization = req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "";
-        const paymentId = typeof settledTransaction === "string" && /^0x[\da-f]{64}$/i.test(settledTransaction) ? `${network}:${settledTransaction.toLowerCase()}` : authorization ? `${network}:${requestHash(authorization)}` : undefined;
+        const paymentId = complimentary?`${network}:complimentary:${requestHash([payer,req.path,complimentary.requestId])}`:typeof settledTransaction === "string" && /^0x[\da-f]{64}$/i.test(settledTransaction) ? `${network}:${settledTransaction.toLowerCase()}` : authorization ? `${network}:${requestHash(authorization)}` : undefined;
         const aiPass = await grantAutopilotPass({ owner: parsed.data.owner, network, vault: parsed.data.vault, days, paymentId, ...(parsed.data.telegramDelivery && isTelegramDeliveryCapability(parsed.data.telegramDelivery) ? { telegramDelivery: parsed.data.telegramDelivery } : {}) });
-        return res.status(201).json({ aiPass, behavior: { newEntries: "AI-assisted while the pass is active and signals remain", expired: "Hold new entries; deterministic risk monitoring and exits continue" } });
+        return res.status(201).json({ aiPass, ...(complimentary?{complimentary:true}:{}), behavior: { newEntries: "AI-assisted while the pass is active and signals remain", expired: "Hold new entries; deterministic risk monitoring and exits continue" } });
       } catch (error) { return next(error); }
     });
   }
@@ -1394,7 +1402,7 @@ export function createApp(cfg: AppConfig, dependencies: {
   });
   const reserveArcAi = async (req: express.Request, tier: "standard" | "premium", limits = modelLimits(tier)) => {
     if (!isArc(req) || cfg.ARC_AI_MODE !== "live") return;
-    const wallet = paymentPayer(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT"))
+    const wallet = complimentaryAuthorization(req)?.owner || paymentPayer(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT"))
       || (req as express.Request & { pulseJobPayer?: string }).pulseJobPayer;
     if (!wallet) throw new Error("Arc live AI requires a decodable payer address in the payment authorization");
     const estimatedCostMicrousd = Math.ceil(limits.maxInputTokens * cfg.XAI_INPUT_COST_PER_MILLION_USD + limits.maxOutputTokens * cfg.XAI_OUTPUT_COST_PER_MILLION_USD);
@@ -1404,7 +1412,7 @@ export function createApp(cfg: AppConfig, dependencies: {
   const buildSpotReport = async (req: express.Request, body: z.infer<typeof AnalysisBodySchema>, tier: "base" | "premium", canonical: boolean, onContextReady?: () => Promise<void>, onEnriching?: () => Promise<void>, signal?: AbortSignal, onGenerating?:()=>Promise<void>) => {
       signal?.throwIfAborted();
       const scenarioNetwork=(req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey||"xlayer";
-      const scenarioOwner=(req as express.Request & { pulseJobPayer?: string }).pulseJobPayer||paymentPayer(req.header("PAYMENT-SIGNATURE")||req.header("X-PAYMENT"));
+      const scenarioOwner=(req as express.Request & { pulseJobPayer?: string }).pulseJobPayer||complimentaryAuthorization(req)?.owner||paymentPayer(req.header("PAYMENT-SIGNATURE")||req.header("X-PAYMENT"));
       const resolveGlobalScenario=async(report:Parameters<typeof globalScenarios.applyToReport>[1])=>{if(scenarioOwner)await globalScenarios.applyToReport({ownerWallet:scenarioOwner,networkKey:scenarioNetwork},report);};
       const {market,contextMarket,hierarchyMarkets}=await loadGlobalReportMarketSet({instId:body.instId,timeframe:body.timeframe},input=>observeProvider("okx","global_context",()=>loadSpotContext(input)),isArc(req)&&cfg.ARC_AI_MODE==="fixture"?null:globalOrderFlowFeed);
       signal?.throwIfAborted();
@@ -1500,9 +1508,10 @@ export function createApp(cfg: AppConfig, dependencies: {
     mode: "spot" | "prediction" | "fused" | "divergence" | "event-risk" | "risk",
     tier: "standard" | "premium" | null,
   ) => {
-    const authorization = String(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "settled-by-middleware");
+    const complimentary=complimentaryAuthorization(req);
+    const authorization = complimentary?`complimentary:${complimentary.owner}:${req.originalUrl}:${req.path}:${requestHash(req.body)}:${complimentary.requestId}`:String(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "settled-by-middleware");
     const authorizationId = requestHash(authorization);
-    const payer = paymentPayer(authorization) || `payment:${authorizationId}`;
+    const payer = complimentary?.owner || paymentPayer(authorization) || `payment:${authorizationId}`;
     const bodyHash = requestHash(req.body);
     const network = getNetwork((req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer");
     const payee = cfg.PAY_TO_ADDRESS;
@@ -1514,9 +1523,9 @@ export function createApp(cfg: AppConfig, dependencies: {
     const durableInput = { ...durableBody, ...(telegramDelivery && isTelegramDeliveryCapability(telegramDelivery) ? { _telegramDelivery: telegramDelivery } : {}) };
     const acquired = await persistence.jobs.acquire({
       idempotencyKey: paymentIdempotencyKey({
-        network: network.caip2, provider: cfg.X402_MOCK ? "mock" : network.paymentProvider,
+        network: network.caip2, provider: cfg.X402_MOCK||complimentary ? "mock" : network.paymentProvider,
         authorizationId, payer, payee,
-        amount: String(Math.round((cfg.routes[`POST ${req.path}`]?.priceUsd || 0) * 1_000_000)),
+        amount: complimentary?"0":String(Math.round((cfg.routes[`POST ${req.path}`]?.priceUsd || 0) * 1_000_000)),
         asset: network.paymentAsset.address || cfg.X402_ASSET, resourceUrl: req.originalUrl.split("?")[0], requestHash: bodyHash, mode, tier,
       }),
       requestHash: bodyHash, resourceUrl: req.originalUrl.split("?")[0], network: network.caip2, mode, tier,
@@ -1535,22 +1544,24 @@ export function createApp(cfg: AppConfig, dependencies: {
     } catch { return undefined; }
   };
   const receiptFor = (req: express.Request, res: express.Response, mode: string, tier: string | null): PaymentReceipt => {
-    const authorization = String(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "settled-by-middleware");
+    const complimentary=complimentaryAuthorization(req);
+    const simulated=cfg.X402_MOCK||Boolean(complimentary);
+    const authorization = complimentary?`complimentary:${complimentary.owner}:${req.originalUrl}:${req.path}:${requestHash(req.body)}:${complimentary.requestId}`:String(req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "settled-by-middleware");
     const inline = (req as SettlementRequest).pulseSettlement;
     const settlementHeader = res.getHeader("PAYMENT-RESPONSE");
     const settlement = typeof settlementHeader === "string" ? settlementHeader : authorization;
     const authorizationId = requestHash(authorization);
-    const payer = paymentPayer(authorization) || `payment:${authorizationId}`;
+    const payer = complimentary?.owner || paymentPayer(authorization) || `payment:${authorizationId}`;
     const network = getNetwork((req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer");
-    const amountAtomic = String(Math.round((cfg.routes[`POST ${req.path}`]?.priceUsd || 0) * 1_000_000));
+    const amountAtomic = complimentary?"0":String(Math.round((cfg.routes[`POST ${req.path}`]?.priceUsd || 0) * 1_000_000));
     const at = new Date().toISOString();
     const verifiedAt = inline?.verifiedAt || at;
     const settledAt = inline?.settledAt || at;
     const settlementTx = typeof inline?.result.transaction === "string"
       ? inline.result.transaction
       : settlementTransaction(settlement);
-    const settlementMode = cfg.X402_MOCK ? "mock" : network.key === "arc" ? "gateway_batch" : "synchronous_onchain";
-    const finality = cfg.X402_MOCK
+    const settlementMode = simulated ? "mock" : network.key === "arc" ? "gateway_batch" : "synchronous_onchain";
+    const finality = simulated
       ? { status: "simulated" as const, scope: "mock" as const }
       : network.key === "arc"
         ? { status: "gateway_batch_accepted" as const, scope: "gateway" as const }
@@ -1561,7 +1572,8 @@ export function createApp(cfg: AppConfig, dependencies: {
           : { status: "facilitator_confirmed" as const, scope: "l1" as const };
     recordJob("payment_settled", network.caip2);
     return Object.freeze({
-      id: requestHash(settlement), provider: cfg.X402_MOCK ? "mock" : inline?.provider || network.paymentProvider,
+      id: requestHash(settlement), provider: simulated ? "mock" : inline?.provider || network.paymentProvider,
+      ...(complimentary?{complimentary:true}:{}),
       network: network.caip2, chainId: network.chainId, asset: network.paymentAsset.address || cfg.X402_ASSET, amountAtomic,
       payer, payee: cfg.PAY_TO_ADDRESS,
       authorizationId, resourceUrl: req.originalUrl.split("?")[0], requestHash: requestHash(req.body),

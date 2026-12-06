@@ -147,6 +147,7 @@ const EnvSchema = z.object({
   PRODUCT_NAME: z.string().optional().default("PULSE"),
   TEST_WALLET_PRIVATE_KEY: z.string().optional().default(""),
   TEST_WALLET_ADDRESS: z.string().optional().default(""),
+  TEST_WALLET_ADDRESS_X402: z.enum(["0", "1"]).default("1"),
   AUTOMATION_EXECUTOR_PRIVATE_KEY: z.string().optional().default(""),
   ARC_AUTOMATION_EXECUTOR_PRIVATE_KEY: z.string().optional().default(""),
   CRON_SECRET: z.string().optional().default(""),
@@ -245,6 +246,10 @@ export type AppConfig = z.infer<typeof EnvSchema> & {
   paymentMode: "mock" | "okx";
   routes: RoutePriceMap;
 };
+
+export function isComplimentaryTestWallet(cfg: Pick<AppConfig,"TEST_WALLET_ADDRESS"|"TEST_WALLET_ADDRESS_X402">|undefined, owner: unknown) {
+  return cfg?.TEST_WALLET_ADDRESS_X402==="0"&&typeof owner==="string"&&/^0x[\da-f]{40}$/i.test(owner)&&!/^0x0{40}$/i.test(owner)&&owner.toLowerCase()===cfg.TEST_WALLET_ADDRESS.trim().toLowerCase();
+}
 
 export type RoutePriceMap = Record<
   string,

@@ -6,6 +6,7 @@ import { PolymarketClient, type NormalizedPolymarketMarket } from "@pulse/market
 import { createApp } from "./app.js";
 import { MemoryJobStore, MemoryReportStore } from "./jobs.js";
 import { ArcBudgetExceededError } from "./arcBudget.js";
+import {privateKeyToAccount} from "viem/accounts";
 
 const market: NormalizedPolymarketMarket = Object.freeze({
   id: "pm:e2e-condition", gammaMarketId: "e2e-1", eventIds: Object.freeze(["event-1"]), conditionId: "e2e-condition",
@@ -64,6 +65,58 @@ const fakeSpotContext = async (input: { instId: string; timeframe?: string }) =>
   ],
   summary: { count: 2, fromTs: 1, toTs: 2, open: 99, close: 100, rangeHigh: 101, rangeLow: 98, changePct: 1.01, lastVolume: 12 },
   fetchedAt: new Date().toISOString(),
+});
+
+it("waives report and Terminal charges only for the signed test wallet in mode 0",async()=>{
+  const tester=privateKeyToAccount(`0x${"12".repeat(32)}`),other=privateKeyToAccount(`0x${"34".repeat(32)}`);
+  const owner=tester.address.toLowerCase();
+  const report={primaryMarketId:market.id,additionalMarketIds:[],lang:"en"};
+  const route="/arc/v1/analysis/prediction/standard";
+  const config = loadConfig();
+  const routes = { ...config.routes, "POST /v1/analysis/prediction/standard": { name: "Prediction Quick", priceUsd: 0.20, description: "Fixture prediction analysis" } };
+  for(const mode of ["0","1"] as const){
+    const cfg={...config,routes,NODE_ENV:"test" as const,QUEUE_PROVIDER:"memory" as const,STORAGE_PROVIDER:"memory" as const,
+      TEST_WALLET_ADDRESS:owner,TEST_WALLET_ADDRESS_X402:mode,hasXaiKey:false,XAI_API_KEY:"",X402_MOCK:true,paymentMode:"mock" as const,
+      ARC_AI_MODE:"fixture" as const,FEATURE_ARC_MAINNET:true,FEATURE_ARC_PAYMENTS:true,CIRCLE_GATEWAY_ENABLED:true,FEATURE_PREDICTION_ANALYSIS:true,FEATURE_TRADING_TERMINAL:true,
+      enabledNetworks:["xlayer","arc"] as const};
+    const jobs=new MemoryJobStore();
+    const app=createApp(cfg,{polymarket:fakePolymarket,spotContext:fakeSpotContext,spotInstrumentExists:async()=>true,persistence:{jobs,reports:new MemoryReportStore()}});
+    const server=await new Promise<Server>(resolve=>{const value=app.listen(0,"127.0.0.1",()=>resolve(value));});
+    const origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+    const post=(path:string,body:unknown,headers:Record<string,string>={})=>fetch(origin+path,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(body)});
+    try{
+      assert.equal((await post(route,report,{"PULSE-TEST-WALLET":other.address})).status,402);
+      const unauthenticated=await post(route,report,{"PULSE-TEST-WALLET":owner});
+      assert.equal(unauthenticated.status,mode==="0"?401:402);
+      const challenge=await post("/v1/test-wallet/challenge",{wallet:owner});
+      assert.equal(challenge.status,mode==="0"?200:404);
+      if(mode==="0"){
+        const rejected=await challenge.json();
+        assert.equal((await post("/v1/test-wallet/verify",{challengeId:rejected.challengeId,signature:await other.signMessage({message:rejected.message})})).status,401);
+        const valid=await (await post("/v1/test-wallet/challenge",{wallet:owner})).json();
+        const signature=await tester.signMessage({message:valid.message});
+        const session=await (await post("/v1/test-wallet/verify",{challengeId:valid.challengeId,signature})).json();
+        assert.equal((await post("/v1/test-wallet/verify",{challengeId:valid.challengeId,signature})).status,401,"Challenge cannot be replayed");
+        const headers={"PULSE-TEST-WALLET":owner,"PULSE-TEST-SESSION":session.token,"PULSE-TEST-REQUEST-ID":"edabe296-3393-414a-bd01-e01f94755a80"};
+        assert.equal((await post(route,report,{...headers,"PULSE-TEST-WALLET":other.address})).status,401);
+        const accepted=await post(route,report,headers);
+        assert.equal(accepted.status,202);
+        assert.equal(accepted.headers.get("payment-response"),null);
+        const result=await accepted.json();
+        const saved=await jobs.get(result.job.id);
+        assert.equal(saved?.payer,owner);
+        assert.equal(saved?.receipt?.complimentary,true);
+        assert.equal(saved?.receipt?.amountAtomic,"0");
+        assert.equal((await (await post(route,report,headers)).json()).job.id,result.job.id);
+      }
+      const auth=await (await post("/v1/terminal/auth/challenge",{wallet:owner})).json();
+      const workspace=await (await post("/v1/terminal/auth/verify",{challengeId:auth.challengeId,signature:await tester.signMessage({message:auth.message})})).json();
+      const access=await (await fetch(origin+"/v1/terminal/access",{headers:{Authorization:`Bearer ${workspace.token}`}})).json();
+      assert.equal(access.active,mode==="0");
+      assert.equal(Boolean(access.complimentary),mode==="0");
+      assert.deepEqual(access.grants,[]);
+    }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+  }
 });
 
 describe("V5 paid job E2E", () => {
