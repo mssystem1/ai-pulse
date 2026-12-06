@@ -4,6 +4,7 @@ import {buildMarketContext,loadTerminalParticipation,type TerminalParticipation}
 import {loadGlobalMarketSet} from "./globalMarketSet.js";
 import {prepareGlobalReport,completedGlobalCandles} from "./globalReport.js";
 import {buildGlobalOrderFlow} from "./globalOrderFlow.js";
+import {terminalParticipationReclaim} from "./globalDiscretionaryPlan.js";
 
 const round=(n:number)=>Number(n.toPrecision(12));
 // A display grid, not an exchange tick-size claim. Arbitrary span/80 fractions
@@ -116,5 +117,6 @@ export async function createTerminalMarketSnapshot(input:{instId:string;timefram
   catch(cause) { throw new TerminalMarketSourceUnavailableError("invalid_source",cause); }
   const entry=hierarchyMarkets.find(m=>m.bar===profile.execution),observations=entry?completedGlobalCandles(entry).slice(-128).map(c=>({id:`${entry.source}:${input.instId}:${entry.bar}:${c.ts}`,instId:input.instId,timeframe:entry.bar,source:entry.source,start:c.ts,at:candleCloseTime(c.ts,entry.bar)!,knownAt:observedAt,open:c.open,high:c.high,low:c.low,close:c.close,complete:true,sequence:c.ts})):[];
   const latest=observations.at(-1),sources:TerminalSourceStatus[]=[{id:"price",source:market.source,knownAt:latest?.at??0,status:latest&&observedAt-latest.at<=candleTimeframeMs(profile.execution)+60000?"available":"stale",windowStart:observations[0]?.start,windowEnd:latest?.at},tools.value,tools.flow,...(tools.perpetualFlow?[tools.perpetualFlow]:[]),tools.derivatives,tools.liquidity];
-  return {version:"terminal-market-v1",instId:input.instId,timeframe:profile.timeframe,observedAt,report,tools,observations,sources};
+  const recoveryCandidate = input.setupTiming === "legacy" ? undefined : terminalParticipationReclaim(report);
+  return {version:"terminal-market-v1",instId:input.instId,timeframe:profile.timeframe,observedAt,report,tools,observations,sources,...(recoveryCandidate?{recoveryCandidate}:{})};
 }

@@ -1,4 +1,4 @@
-import {candleCloseTime,heldSwingReclaim,type GlobalReport} from "@pulse/schemas";
+import {candleCloseTime,heldSwingReclaim,primaryRecoverySupports,type GlobalReport} from "@pulse/schemas";
 
 /** Completed primary-price evidence for the recovery phase after a selloff. */
 export function terminalRecoveryEvidence(report:GlobalReport){
@@ -11,6 +11,27 @@ export function terminalRecoveryEvidence(report:GlobalReport){
   const before=reclaim?momentum.get(reclaim.testTs):undefined,after=reclaim?momentum.get(reclaim.confirmationTs):undefined;
   const recovery=reclaim?.direction==="up"&&before!==undefined&&before<30&&after!==undefined&&after>=30?reclaim:null;
   return {watch:(momentum.get(last.ts)??100)<30||recovery!==null,reclaim:recovery};
+}
+
+/** Prepare a support test before the close, using only known primary levels. */
+export function terminalRecoveryWatch(report: GlobalReport) {
+  const timeframe = report.snapshot.timeframe;
+  const primaryClose = report.terminalSetup?.primaryCloseAt;
+  const candle = report.candles.at(-1);
+  const quote = report.currentMarket?.quote;
+  const cutoff = Date.parse(report.snapshot.observedAt);
+  const atr = report.indicators.atr.points.at(-1);
+  const rsi = report.indicators.rsi.points.at(-1);
+  if (!["1Dutc", "1Wutc"].includes(timeframe) || primaryClose === undefined || !candle?.confirmed ||
+    candleCloseTime(candle.ts, timeframe) !== primaryClose || !quote || quote.ts < cutoff - 60_000 || quote.ts > cutoff + 5_000 ||
+    atr?.ts !== candle.ts || !atr.value || rsi?.ts !== candle.ts || rsi.value > 40) return;
+  const nextClose = candleCloseTime(primaryClose, timeframe);
+  if (nextClose === null || cutoff >= nextClose || (rsi.value > 30 && quote.price >= candle.close - atr.value / 2)) return;
+  const support = primaryRecoverySupports(timeframe, candle, report.indicators.pivots)
+    .filter(level => level.price >= quote.price - 1.25 * atr.value && level.price <= quote.price + atr.value)
+    .sort((a, b) => Math.abs(a.price - quote.price) - Math.abs(b.price - quote.price))[0];
+  if (!support) return;
+  return { timeframe, support, nextClose, rsi: rsi.value };
 }
 
 /** A new short needs fresh rejection of a level known before the test. */

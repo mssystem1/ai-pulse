@@ -1,4 +1,4 @@
-import {globalContextRelation,globalContextRequired,globalSetupAdmission,globalWaveOutlook,terminalRecoveryEvidence} from "@pulse/domain";
+import {globalContextRelation,globalContextRequired,globalSetupAdmission,globalWaveOutlook,terminalRecoveryEvidence,type TerminalRecoveryCandidate} from "@pulse/domain";
 import type {GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 import {applyGlobalStrategyMix,globalStrategyMixObjectives} from "./globalStrategyMix.js";
 import {candleCloseTime,candleLevelTouchedAfter,globalPrimaryTargetFirstContact,globalCanonicalStructuralTargets,globalPrimaryStructuralObstacles,GlobalReportSchema,heldSwingReclaim,type GlobalReport} from "@pulse/schemas";
@@ -36,6 +36,31 @@ export function applyTerminalDiscretionaryPlan(report:GlobalReport,settings?:Par
   }
 }
 
+/** A source-validated candidate for research. It does not enter the live setup ledger. */
+export function terminalParticipationReclaim(report: GlobalReport): TerminalRecoveryCandidate | undefined {
+  const setup = report.terminalSetup;
+  if (setup?.primaryCloseAt === undefined || setup.rejection === terminalMissingPrimaryReason ||
+    !["1Dutc","1Wutc"].includes(report.snapshot.timeframe)) return;
+  const timeframe = report.snapshot.timeframe;
+  const observedAt = new Date(setup.primaryCloseAt).toISOString();
+  const candidate: GlobalReport = {
+    ...report,snapshot:{...report.snapshot,observedAt},currentMarket:undefined,orderFlow:undefined,scenario:undefined,
+    hierarchy:report.hierarchy?.filter(row=>row.timeframe===timeframe).map(row=>({...row,observedAt})),
+    terminalSetup:{...setup,bias:"long",contextUse:"advisory",rejection:undefined},
+    entryStudy:{timeframe,source:report.snapshot.source,observedAt,status:"available",candles:report.candles,pivots:report.indicators.pivots,atr:report.indicators.atr.points},
+  };
+  const reaction = globalEntryReactions(candidate,false,true).find(event => event.kind === "participation_reclaim" && event.knownAt === setup.primaryCloseAt);
+  if (!reaction?.level) return;
+  applyGlobalDiscretionaryPlan(candidate,{},true,reactionChoice(reaction));
+  const plan = candidate.discretionaryPlan;
+  if (!plan?.priceZones || !plan.executionPolicy || terminalSetupBlocker(candidate) || !GlobalReportSchema.safeParse(candidate).success) return;
+  const admission = globalSetupAdmission(candidate);
+  return {
+    plan, support:reaction.level.price, establishedAt:reaction.knownAt, firstTargetR:admission.targetRewardRisk,
+    volumeRatio:report.indicators.volumeRatio,
+  };
+}
+
 /** Produce a short list of independently qualified plans from the primary
  * close for the planner and its advisory review. */
 export function terminalSetupCandidates(report:GlobalReport){
@@ -58,9 +83,10 @@ export function terminalSetupCandidates(report:GlobalReport){
     entryStudy:{timeframe:frame,source:report.snapshot.source,observedAt:close,status:"available",candles:report.candles,pivots:report.indicators.pivots,atr:report.indicators.atr.points},
     currentMarket:undefined,orderFlow:undefined,scenario:undefined};
   for(const side of ["long","short"] as const){
-    if(candidates.some(c=>c.discretionaryPlan?.side===side))continue;
     if(setup.contextUse!=="advisory"&&terminalSetupDirection(report)&&terminalSetupDirection(report)!==side)continue;
-    for(const reaction of globalEntryReactions(primary).filter(r=>r.side===side)){
+    const reactions = globalEntryReactions(primary).filter(r => r.side === side);
+    const latest = reactions[0]?.knownAt;
+    for(const reaction of reactions.filter(r=>r.knownAt===latest)){
       const candidate={...primary,terminalSetup:{...setup,bias:side,rejection:undefined,reason:`Completed ${frame.replace("utc","")} price reaction at a sourced level.`}};
       applyGlobalDiscretionaryPlan(candidate,{},true,reactionChoice(reaction));
       if(terminalSetupBlocker(candidate))continue;
@@ -255,7 +281,12 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   }
   if(entryReaction&&study){
     const primaryContact=targets[0]?globalPrimaryTargetFirstContact(side,entryBasis.price,targets[0],report.candles,report.horizonContext?.zones):undefined;
-    const first=globalEntryStudyObstacles(report,side).filter(a=>sign*(a.price-entry)>tick&&(primaryContact===undefined?single:sign*(primaryContact-a.price)>tick)).sort((a,b)=>sign*(a.price-b.price))[0];
+    const local = globalEntryStudyObstacles(report, side);
+    if (entryReaction.kind === "participation_reclaim") {
+      const source = study.candles.find(c => c.ts === entryReaction.anchorTs);
+      if (source) local.push({price:source.high,timeframe,anchorTs:source.ts,knownAt:entryReaction.knownAt,basis:"observed_extreme"});
+    }
+    const first=local.filter(a=>sign*(a.price-entry)>tick&&(primaryContact===undefined?single:sign*(primaryContact-a.price)>tick)).sort((a,b)=>sign*(a.price-b.price))[0];
     if(first){
       const next=report.terminalSetup?.primaryCloseAt!==undefined&&first.timeframe===primaryTimeframe
         ?globalCanonicalStructuralTargets(side,entryBasis.price,globalPrimaryStructuralObstacles(side,entry,report.snapshot.pricePrecision,cutoff,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe),report.candles,report.horizonContext?.zones??[],report.indicators.pivots,primaryTimeframe,first).map(t=>({...t,timeframe:primaryTimeframe}))

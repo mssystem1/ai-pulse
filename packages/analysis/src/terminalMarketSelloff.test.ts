@@ -3,9 +3,9 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
-import {globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook} from "@pulse/domain";
+import {globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook,terminalRecoveryWatch} from "@pulse/domain";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
-import {applyGlobalDiscretionaryPlan} from "./globalDiscretionaryPlan.js";
+import {applyGlobalDiscretionaryPlan,terminalParticipationReclaim} from "./globalDiscretionaryPlan.js";
 import {prepareGlobalReport} from "./globalReport.js";
 
 type Row=[number,number,number,number,number,number,number];
@@ -15,6 +15,64 @@ const fixture=JSON.parse(gunzipSync(readFileSync(new URL("./terminalMarketSellof
   frames:Record<string,Row[]>;
 };
 const now=Date.parse(fixture.observedAt),instId="BTC-USDT";
+
+test("the Dec 5 BTC support sweep prices a daily recovery only after its own close",async()=>{
+  const daily:Row[]=[
+    [Date.UTC(2026,11,5),45_489.20,45_914.30,40_787.10,43_078.90,42_401.81073014,1_847_013_759.95],
+    [Date.UTC(2026,11,4),52_846.90,53_641.50,41_540.70,45_492.20,50_649.34209865,2_472_188_459.73],
+    [Date.UTC(2026,11,3),58_939.50,59_642.10,50_847,52_847,50_117.96922647,2_697_159_097.44],
+  ];
+  const next=Date.UTC(2026,11,6);
+  const market=(bar:string,at:number,quote:number,shortVolume=false)=>({
+      instId,bar,source:"okx-public-spot" as const,fetchedAt:new Date(at).toISOString(),summary:null,
+      ticker:{instId,last:quote,ts:String(at),priceCurrency:"USDT",open24h:0,high24h:0,low24h:0,vol24h:0,volCcy24h:0,change24hPct:0},
+      candles:(bar==="1Dutc"?[...daily,...fixture.frames[bar]]:fixture.frames[bar]).slice().reverse().map(([ts,open,high,low,close,volume,quoteVolume])=>
+        ({ts,open,high,low,close,volume:shortVolume&&ts===daily[0][0]?100:volume,volumeCcy:quoteVolume,quoteVolume,confirmed:true})),
+  });
+  const replay=(bar:string,at:number,quote:number,shortVolume=false)=>prepareGlobalReport({
+    market:market(bar,at,quote,shortVolume),
+    tier:"premium",decisionVersion:"decision-v5",targetPolicy:"active-zones-v1",terminal:"primary-close",
+  });
+  const earlier=replay("1Dutc",next-1,42_777.50);
+  assert.equal(terminalRecoveryWatch(earlier)?.support.price,41_540.70);
+  assert.equal(terminalParticipationReclaim(earlier),undefined);
+  const dailyReport=replay("1Dutc",next+1,43_078.90);
+  const research=terminalParticipationReclaim(dailyReport);
+  assert.ok(research);
+  const plan=research.plan;
+  assert.equal(plan.entryReaction?.kind,"participation_reclaim");
+  assert.equal(plan.entryReaction?.level?.price,41_540.70);
+  assert.equal(plan.entry,43_078.90);
+  assert.equal(plan.stopBasis.price,40_787.10);
+  assert.ok(plan.stop<plan.stopBasis.price);
+  assert.deepEqual(plan.priceZones?.targets[0],{lower:45_489.20,upper:45_914.30});
+  assert.equal(plan.executionPolicy?.eventAfter,next);
+  assert.notEqual(dailyReport.discretionaryPlan?.entryReaction?.kind,"participation_reclaim");
+  assert.equal(terminalParticipationReclaim(replay("1Dutc",next+1,43_078.90,true)),undefined);
+  const priced={...dailyReport,terminalSetup:{...dailyReport.terminalSetup!,bias:"long" as const,rejection:undefined},setupPolicyVersion:"source-limits-v5" as const,
+    discretionaryPlan:plan,scenario:undefined,strategyMix:undefined};
+  assert.equal(GlobalReportSchema.safeParse(priced).success,true);
+  const tampered=structuredClone(priced);
+  tampered.discretionaryPlan!.entryReaction!.level!.price=42_000;
+  assert.equal(GlobalReportSchema.safeParse(tampered).success,false);
+
+  const weekly=replay("1Wutc",next+1,43_078.90);
+  assert.equal(terminalRecoveryWatch(weekly)?.support.price,41_241.70);
+  assert.equal(terminalRecoveryWatch(weekly)?.nextClose,Date.UTC(2026,11,7));
+  assert.equal(terminalParticipationReclaim(weekly),undefined);
+
+  const snapshot=await createTerminalMarketSnapshot({
+    instId,timeframe:"1Dutc",now:next+1,
+    loadMarket:async ({timeframe="1Dutc",candleLimit})=>{
+      if(timeframe!=="1Dutc"&&!fixture.frames[timeframe])throw new Error("Unretained fixture frame");
+      const input=market(timeframe,next+1,43_078.90);
+      return {...input,candles:input.candles.slice(-candleLimit)};
+    },
+    loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
+  });
+  assert.equal(snapshot.recoveryCandidate?.plan.entry,43_078.90);
+  assert.notEqual(snapshot.report.discretionaryPlan?.entryReaction?.kind,"participation_reclaim");
+});
 
 test("Terminal replays the Dec 3 selloff with one sourced plan and completed-candle VWAP",async()=>{
   const expected=[

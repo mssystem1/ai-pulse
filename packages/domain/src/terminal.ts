@@ -39,9 +39,17 @@ export type TerminalPriceObservation = {
   id:string;instId:string;timeframe:string;source:string;start:number;at:number;knownAt:number;
   open:number;high:number;low:number;close:number;complete:boolean;sequence:number;
 };
+export type TerminalRecoveryCandidate = {
+  plan: NonNullable<GlobalReport["discretionaryPlan"]>;
+  support: number;
+  establishedAt: number;
+  firstTargetR: number | null;
+  volumeRatio: number | null;
+};
 export type TerminalMarketSnapshot = {
   version:"terminal-market-v1";instId:string;timeframe:TerminalTimeframe;observedAt:number;
   report:GlobalReport;tools:TerminalMarketTools;observations:TerminalPriceObservation[];sources:TerminalSourceStatus[];
+  recoveryCandidate?:TerminalRecoveryCandidate;
   setupReview?:{decision:"selected"|"stand_aside";reason:string;model:string|null;opinion?:"supports_selected"|"prefers_other"|"cautious"};
 };
 export type TerminalFrameProfile = {timeframe:TerminalTimeframe;execution:string;context:string;valueWindow:"utc-day"|"utc-week"|"utc-month"|"utc-quarter"|"cycle";watchBars:number};

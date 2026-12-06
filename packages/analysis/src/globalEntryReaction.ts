@@ -1,9 +1,9 @@
-import {candleCloseTime,candleTimeframeMs,previousDailyBreak,type GlobalReport} from "@pulse/schemas";
+import {candleCloseTime,candleTimeframeMs,previousDailyBreak,primaryRecoveryReaction,type GlobalReport} from "@pulse/schemas";
 
 type ReactionLevel=NonNullable<NonNullable<NonNullable<GlobalReport["discretionaryPlan"]>["entryReaction"]>["level"]>;
 
 export type GlobalEntryReaction = {
-  kind:"completed_rejection"|"completed_sweep"|"completed_break";
+  kind:"completed_rejection"|"completed_sweep"|"completed_break"|"participation_reclaim";
   side:"long"|"short";
   timeframe:string;
   anchorTs:number;
@@ -22,7 +22,7 @@ export type GlobalEntryReaction = {
  * A completed lower high/lower close supplies a sell-limit reference at its
  * bearish body edge; the reflected higher-low pattern supplies a buy limit.
  * This is a resting-order candidate, not an observed exchange fill. */
-export function globalEntryReactions(report:GlobalReport,includePreviousDailyBreak=false):GlobalEntryReaction[]{
+export function globalEntryReactions(report:GlobalReport,includePreviousDailyBreak=false,includeParticipationReclaim=false):GlobalEntryReaction[]{
   const study=report.entryStudy,cutoff=Date.parse(report.snapshot.observedAt);
   if(study?.status!=="available"||study.source!==report.snapshot.source||study.observedAt!==report.snapshot.observedAt||!Number.isFinite(cutoff))return [];
   const duration=candleTimeframeMs(study.timeframe);
@@ -51,6 +51,10 @@ export function globalEntryReactions(report:GlobalReport,includePreviousDailyBre
     const entries:Array<Pick<GlobalEntryReaction,"kind"|"side"|"entry"|"invalidation"|"level">>=[];
     if(shortRejection||shortSweep)entries.push({kind:shortSweep?"completed_sweep":"completed_rejection",side:"short",entry:Math.max(source.open,source.close),invalidation:source.high});
     if(longRejection||longSweep)entries.push({kind:longSweep?"completed_sweep":"completed_rejection",side:"long",entry:Math.min(source.open,source.close),invalidation:source.low});
+    if (includeParticipationReclaim && i >= 20 && report.terminalSetup?.primaryCloseAt !== undefined && study.timeframe === report.snapshot.timeframe) {
+      const recovery = primaryRecoveryReaction(study.timeframe, bars.slice(i - 20, i + 1), study.pivots ?? [], report.indicators.rsi.points.find(point => point.ts === previous.ts)?.value, atr.value);
+      if (recovery) entries.push({kind:"participation_reclaim",side:"long",entry:Math.min(source.open,source.close),invalidation:source.low,level:recovery.level});
+    }
     if(includePreviousDailyBreak&&source===last&&study.timeframe==="1Dutc"&&report.snapshot.timeframe===study.timeframe&&report.terminalSetup?.primaryCloseAt===knownAt){
       for(const side of ["long","short"] as const){
         const level=previousDailyBreak(previous,source,side);
@@ -71,7 +75,7 @@ export function globalEntryReactions(report:GlobalReport,includePreviousDailyBre
     for(const candidate of entries){
       const long=candidate.side==="long",sign=long?1:-1,invalidation=candidate.invalidation,entry=Number(candidate.entry.toPrecision(12));
       const stop=Number((long?Math.min(invalidation-atr.value*.2,entry-atr.value*.5):Math.max(invalidation+atr.value*.2,entry+atr.value*.5)).toPrecision(12));
-      const expiresAt=knownAt+duration*lifetimeBars;
+      const expiresAt=knownAt+duration*(candidate.kind==="participation_reclaim"?3:lifetimeBars);
       if(stop<=0||sign*(entry-stop)<=tick||sign*(referencePrice-entry)<0||cutoff>=expiresAt)continue;
       // A failed source cannot be revived merely because its entry is nearby.
       if(bars.slice(i+1).some(c=>long?c.close<invalidation||c.low<=stop:c.close>invalidation||c.high>=stop))continue;

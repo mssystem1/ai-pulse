@@ -20,7 +20,10 @@ export function globalSetupRationale(report:GlobalReport,current:number|null):st
   lines.push(globalContextLine(report,d.side));
   if(d.entryReaction){
     const reaction=d.entryReaction,entryTf=globalFrameReference(reaction.timeframe);
-    if(reaction.kind==="completed_break"){
+    if(reaction.kind==="participation_reclaim"){
+      lines.push(zh ? `${entryTf} 放量收盘收复支撑 ${price(reaction.level!.price)}，限价单在蜡烛实体下沿回测，固定止损低于扫荡低点 ${price(d.stopBasis.price)}。`
+        : `The completed ${entryTf} candle reclaimed support at ${price(reaction.level!.price)} on elevated volume. A passive limit uses the lower body edge at ${price(d.entry)} and fixed protection below the sweep low at ${price(d.stopBasis.price)}.`);
+    }else if(reaction.kind==="completed_break"){
       const boundary=reaction.level?.price??d.entry,levelKind=reaction.level?.kind??(d.side==="short"?"low":"high");
       lines.push(zh?`入场依据：${entryTf} 已完成收盘跌破/突破已确认摆动${levelKind==="low"?"低点":"高点"} ${price(boundary)}；被动限价在该边界回测入场，无需等待未来 K 线确认。价格返回只是条件入场，不是泵升或砸盘预测。`:`Entry basis: a completed ${entryTf} close broke confirmed swing ${levelKind} ${price(boundary)}. The passive limit retests that boundary; no future candle confirmation is required. A price return is a conditional entry, not a pump/dump forecast.`);
       const tp1=d.targets[0]?.timeframe??report.snapshot.timeframe;

@@ -5,6 +5,7 @@ import {GlobalExecutionPolicySchema} from "./globalExecution.js";
 import {GlobalScenarioSchema} from "./globalScenario.js";
 import {GlobalStrategyMixSchema,GlobalMarketEvidenceSchema} from "./globalMarketEvidence.js";
 import {previousDailyBreak} from "./previousCandleBreak.js";
+import {primaryRecoveryReaction} from "./primaryRecovery.js";
 import {heldSwingReclaim} from "./heldSwingReclaim.js";
 
 const price = z.number().finite().positive();
@@ -170,7 +171,7 @@ export const GlobalDiscretionaryPlanSchema=z.object({
   evidence:z.object({kind:z.enum(["local_reclaim","primary_reclaim","held_reclaim"]),timeframe:z.string(),level:price,testTs:time,completedAt:time,extreme:price}).optional(),
   family:z.enum(["range_rotation","ema_pullback","vwap_reversion","breakout_retest","level_retest"]),objectiveTimeframe:z.string(),
   entry:price,stop:price,
-  entryReaction:z.object({version:z.literal("entry-reaction-v1"),kind:z.enum(["completed_rejection","completed_sweep","completed_break"]),timeframe:z.string(),anchorTs:time,previousTs:time,knownAt:time,atrTs:time,atrKnownAt:time,atrValue:price,expiresAt:time,level:z.object({id:z.string(),kind:z.enum(["high","low"]),anchorTs:time,confirmedAt:time,knownAt:time,price,reference:z.literal("previous-candle").optional()}).optional()}).optional(),
+  entryReaction:z.object({version:z.literal("entry-reaction-v1"),kind:z.enum(["completed_rejection","completed_sweep","completed_break","participation_reclaim"]),timeframe:z.string(),anchorTs:time,previousTs:time,knownAt:time,atrTs:time,atrKnownAt:time,atrValue:price,expiresAt:time,level:z.object({id:z.string(),kind:z.enum(["high","low"]),anchorTs:time,confirmedAt:time,knownAt:time,price,reference:z.literal("previous-candle").optional()}).optional()}).optional(),
   entryBasis:z.object({kind:z.enum(["completed_close","reclaimed_level","ema_ribbon","range_edge","vwap_band","structure_zone","entry_reaction"]),timeframe:z.string(),knownAt:time,price}),
   reference:z.object({timeframe:z.string(),candleTs:time,completedAt:time,price}),
   stopBasis:z.object({timeframe:z.string(),anchorTs:time,knownAt:time,price}),
@@ -257,6 +258,11 @@ export const GlobalReportSchema = z.object({
         (p.side==="short"?previous.close>=level.price&&source.close<level.price:previous.close<=level.price&&source.close>level.price));
       const atr=study?.atr.find(a=>a.ts===reaction?.atrTs&&a.value===reaction?.atrValue);
       const completed=study?.candles.filter(c=>c.confirmed&&(candleCloseTime(c.ts,study.timeframe)??Infinity)<=cutoff)??[];
+      const recovery=source&&previous&&study&&atr&&reaction?.kind==="participation_reclaim"&&p.side==="long"&&
+        report.terminalSetup?.primaryCloseAt!==undefined&&study.timeframe===report.snapshot.timeframe
+        ?primaryRecoveryReaction(study.timeframe,completed.filter(c=>c.ts<=source.ts).slice(-21),study.pivots,report.indicators.rsi.points.find(point=>point.ts===previous.ts)?.value,atr.value)
+        :undefined;
+      const recoveryWitness=recovery&&level&&level.reference===("reference" in recovery.level?recovery.level.reference:undefined)&&Object.entries(recovery.level).every(([key,value])=>level[key as keyof typeof level]===value);
       const later=completed.filter(c=>c.ts>(source?.ts??Infinity)),quote=report.currentMarket?.quote;
       const current=quote&&quote.ts<=cutoff&&quote.ts>=cutoff-60_000?quote.price:completed.at(-1)?.close;
       const sourceLive=Boolean(source&&reaction&&current!==undefined&&cutoff<reaction.expiresAt&&
@@ -270,12 +276,12 @@ export const GlobalReportSchema = z.object({
       verifiedReaction=Boolean(reaction&&study&&study.status==="available"&&study.source===report.snapshot.source&&studyCutoff===cutoff&&duration>0&&source&&previous&&atr&&source.confirmed&&previous.confirmed&&[source,previous].every(c=>c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close))&&
         reaction.timeframe===study.timeframe&&source.ts===previous.ts+duration&&candleCloseTime(source.ts,study.timeframe)===reaction.knownAt&&reaction.knownAt<=cutoff&&
         candleCloseTime(previous.ts,study.timeframe)!==null&&(candleCloseTime(previous.ts,study.timeframe)??Infinity)<=cutoff&&
-        (reaction.kind==="completed_break"?breakWitness:p.side==="short"?source.close<source.open&&source.close<previous.close&&
+        (reaction.kind==="completed_break"?breakWitness:reaction.kind==="participation_reclaim"?recoveryWitness:p.side==="short"?source.close<source.open&&source.close<previous.close&&
           (reaction.kind==="completed_sweep"?source.high>previous.high&&source.close<previous.high:source.high<previous.high):
           source.close>source.open&&source.close>previous.close&&
           (reaction.kind==="completed_sweep"?source.low<previous.low&&source.close>previous.low:source.low>previous.low))&&
         reaction.atrTs===reaction.anchorTs&&reaction.atrKnownAt===reaction.knownAt&&candleCloseTime(atr.ts,study.timeframe)===reaction.atrKnownAt&&reaction.atrKnownAt<=cutoff&&
-        (retained||sourceLive)&&reaction.expiresAt===reaction.knownAt+16*duration&&p.version==="discretionary-plan-v8"&&["source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??"")&&p.family==="level_retest"&&
+        (retained||sourceLive)&&reaction.expiresAt===reaction.knownAt+(reaction.kind==="participation_reclaim"?3:16)*duration&&p.version==="discretionary-plan-v8"&&["source-limits-v4","source-limits-v5"].includes(report.setupPolicyVersion??"")&&p.family==="level_retest"&&
         p.entryBasis.kind==="entry_reaction"&&p.entryBasis.timeframe===study.timeframe&&p.entryBasis.knownAt===reaction.knownAt&&p.entryBasis.price===entry&&p.entry===entry&&
         p.stop===stop&&p.stopBasis.price===boundary&&p.stopBasis.timeframe===study.timeframe&&p.stopBasis.anchorTs===source.ts&&p.stopBasis.knownAt===Math.max(reaction.knownAt,reaction.atrKnownAt)&&
         z&&z.entry.lower===entry&&z.entry.upper===entry&&z.entry.sourceLower===entry&&z.entry.sourceUpper===entry&&z.entry.sourcePrice===entry&&
@@ -302,6 +308,10 @@ export const GlobalReportSchema = z.object({
       }
       const extreme=bars.slice(-20).reduce<(typeof bars)[number]|undefined>((best,c)=>!best||sign*((discretionary.side==="long"?c.high:c.low)-(discretionary.side==="long"?best.high:best.low))>0?c:best,undefined);
       if(extreme)candidates.push({price:discretionary.side==="long"?extreme.high:extreme.low,timeframe:study.timeframe,anchorTs:extreme.ts,knownAt:candleCloseTime(extreme.ts,study.timeframe)!,basis:"observed_extreme"});
+      if(reaction?.kind==="participation_reclaim"){
+        const source=bars.find(c=>c.ts===reaction.anchorTs);
+        if(source)candidates.push({price:source.high,timeframe:study.timeframe,anchorTs:source.ts,knownAt:reaction.knownAt,basis:"observed_extreme"});
+      }
       // Primary objectives are independently validated below; this candidate can
       // only become TP1 when strictly nearer than that untouched sequence.
       entryObjective=candidates.filter(t=>sign*(t.price-discretionary.entry)>10**-report.snapshot.pricePrecision).sort((a,b)=>sign*(a.price-b.price))[0];
