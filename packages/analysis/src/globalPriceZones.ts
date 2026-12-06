@@ -1,4 +1,4 @@
-import {globalPrimaryTargetBand,type GlobalReport} from "@pulse/schemas";
+import {globalPrimaryTargetBand,globalTerminalTargetBands,type GlobalReport} from "@pulse/schemas";
 import {globalEntryOpposition,globalRouteObstacles} from "./globalRouteObstacles.js";
 import {deriveGlobalExecutionPolicy,type GlobalExecutionSettings} from "./globalExecutionPolicy.js";
 
@@ -11,6 +11,7 @@ const band=(a:number,b:number):Band=>({lower:Math.min(a,b),upper:Math.max(a,b)})
 export function applyGlobalPriceZones(report:GlobalReport,settings:Partial<GlobalExecutionSettings>={}){
   const original=report.discretionaryPlan;if(!original)return;
   const tf=report.snapshot.timeframe,tick=10**-report.snapshot.pricePrecision;
+  const terminalBands=report.terminalSetup?.primaryCloseAt!==undefined&&settings.sourceSelection!=="legacy-v4";
   const sources=[{timeframe:tf,candles:report.candles,pivots:report.indicators.pivots},...(report.entryStudy?[report.entryStudy]:[])];
   const sourceBand=(p:Plan):Band=>{
     const price=p.entryBasis.price;
@@ -41,6 +42,8 @@ export function applyGlobalPriceZones(report:GlobalReport,settings:Partial<Globa
     if(!targets.length)return null;
     const near=p.side==="long"?targets[0].lower:targets[0].upper;
     p.targets=kept;
+    const zones=terminalBands?globalTerminalTargetBands(report,p):targets;
+    if(!zones)return null;
     let {entry,policy}=deriveGlobalExecutionPolicy(report,p,source,settings);
     const valid=(z:Band)=>z.lower<=z.upper&&sign*((p.side==="long"?z.lower:z.upper)-p.stop)>tick&&sign*(near-(p.side==="long"?z.upper:z.lower))>tick;
     if(!valid(entry)){
@@ -60,11 +63,12 @@ export function applyGlobalPriceZones(report:GlobalReport,settings:Partial<Globa
     p.version="discretionary-plan-v8";
     p.executionPolicy=policy;
     delete p.requiresNewTestAfter;
-    p.priceZones={version:"price-zones-v1",entry:{lower:Number(entry.lower.toPrecision(12)),upper:Number(entry.upper.toPrecision(12)),sourceLower:source.lower,sourceUpper:source.upper,sourcePrice},stop:band(p.stop,p.stopBasis.price),targets,payoffFloor:1,payoffLimited:rr<1-1e-9,...(p.entryReaction&&targets.length>=2?{payoffPolicy:"staged-weighted-v1" as const}:{})};
+    p.priceZones={version:"price-zones-v1",entry:{lower:Number(entry.lower.toPrecision(12)),upper:Number(entry.upper.toPrecision(12)),sourceLower:source.lower,sourceUpper:source.upper,sourcePrice},stop:band(p.stop,p.stopBasis.price),targets:zones,...(terminalBands?{targetBandMethod:"terminal-atr14-v1" as const}:{}),payoffFloor:1,payoffLimited:rr<1-1e-9,...(p.entryReaction&&targets.length>=2?{payoffPolicy:"staged-weighted-v1" as const}:{})};
     return {p,rr};
   }
   // Poor clearance remains visible. It cannot move a bid/offer to a deeper
   // historical zone, change its family or borrow a different invalidation.
   const selected=fit(structuredClone(original));
   if(selected)report.discretionaryPlan=selected.p;
+  else if(terminalBands)delete report.discretionaryPlan;
 }

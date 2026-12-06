@@ -35,6 +35,10 @@ export function globalSetupAdmission(report:GlobalReport){
  const quote=report.currentMarket?.quote;
  const quoteCutoff=d?.entryReaction?cutoff:cutoff+5000;
  const primaryTerminalEntry=report.terminalSetup?.primaryCloseAt!==undefined&&report.scenario?.state!=="entry_observed";
+ if(primaryTerminalEntry&&report.terminalSetup?.targetBandsRequired&&valid&&(!d?.priceZones||d.priceZones.targets.some(target=>target.lower>=target.upper))){
+   blockers.push("target_zones");
+   reasons.push("This price reference belongs to the saved assessment. A new entry requires a setup with supported take-profit zones.");
+ }
  const observesTargetBeforeEntry=primaryTerminalEntry||!["structural-edge-passive-v2","structural-edge-passive-v3","entry-reaction-passive-v1"].includes(d?.executionPolicy?.id??"");
  const freshQuote=quote&&[quote.price,quote.ts,cutoff].every(Number.isFinite)&&quote.ts<=cutoff+5000&&quote.ts>=cutoff-60000;
  const reachedByQuote=freshQuote&&sign*(quote.price-target!)>=0;

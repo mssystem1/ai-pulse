@@ -246,6 +246,14 @@ test("a distant daily entry falls back to the latest sourced break with wick pro
   assert.ok(Math.abs(plan.stop-54_407.6294124)<1e-5);
   assert.deepEqual(plan.priceZones?.targets[0],{lower:41_540.7,upper:45_492.2});
   assert.equal(plan.targets[1]?.price,38_534);
+  const projectedBand=plan.priceZones?.targets[1];
+  assert.ok(projectedBand&&projectedBand.lower<38_534);
+  assert.equal(projectedBand.upper,38_534,"The original measured price remains the contact edge");
+  assert.equal(plan.priceZones?.targetBandMethod,"terminal-atr14-v1");
+  const tamperedBand=structuredClone(report);
+  delete tamperedBand.scenario;
+  tamperedBand.discretionaryPlan!.priceZones!.targets[1].lower-=100;
+  assert.equal(GlobalReportSchema.safeParse(tamperedBand).success,false);
   assert.equal(report.alternatePlan,undefined);
   assert.deepEqual(globalSetupAdmission(aboveTarget).blockers,["recovery_priority"]);
   assert.deepEqual(globalSetupAdmission(report).blockers,["objective_already_reached","distant_short","recovery_priority"]);

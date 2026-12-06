@@ -16,7 +16,7 @@ The hourly example draws the actual 40,787.10 sweep wick, defended 41,540.70 lev
 
 ## 3. Take-profit zones
 
-New primary-frame setups use independently sourced swing wick-to-body or structure zones where the candle supports both edges. The entry-facing edge measures payoff and target contact. A measured level such as the daily 38,534 projection remains a point when its source supplies a single price.
+Primary-frame setups use swing wick-to-body or structure zones where the source supports both edges. A point target now extends away from entry by up to 0.2 of the completed primary ATR14, rounded inward to the market increment and capped one increment before the next zone. The entry-facing edge measures payoff and target contact. In the screenshot replay, the daily measured 38,534 target becomes 37,767.88–38,534. The previously published target ladder remains frozen in its saved scenario.
 
 | December 5 hourly long replay | USDT |
 | --- | ---: |

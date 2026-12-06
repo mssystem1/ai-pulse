@@ -30,6 +30,31 @@ export function globalPrimaryTargetBand(side:"long"|"short",entryPrice:number,ta
 export function globalPrimaryTargetFirstContact(side:"long"|"short",entryPrice:number,target:PrimaryTargetSource,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>=[]):number{
   const band=globalPrimaryTargetBand(side,entryPrice,target,candles,zones);return side==="long"?band.lower:band.upper;
 }
+
+/** Price-only objectives become execution bands using the saved primary ATR.
+ * Extend away from entry so payoff and lifecycle use the original contact. */
+export function globalTerminalTargetBands(report:GlobalReport,plan:NonNullable<GlobalReport["discretionaryPlan"]>){
+  const frame=report.snapshot.timeframe,precision=report.snapshot.pricePrecision,tick=10**-precision;
+  const close=report.terminalSetup?.primaryCloseAt;
+  const candle=report.candles.at(-1);
+  if(close===undefined||!candle?.confirmed||candleCloseTime(candle.ts,frame)!==close||plan.targets.some(t=>t.timeframe!==frame))return null;
+  const atr=report.indicators.atr.points.find(point=>point.ts===candle.ts)?.value;
+  const bands=plan.targets.map(t=>globalPrimaryTargetBand(plan.side,plan.entryBasis.price,t,report.candles,report.horizonContext?.zones??[]));
+  const long=plan.side==="long",sign=long?1:-1;
+  for(let i=0;i<bands.length;i++){
+    const band=bands[i];
+    if(band.lower!==band.upper)continue;
+    if(atr===undefined||!Number.isFinite(atr)||atr<=0)return null;
+    const price=band.lower,next=bands[i+1],nextContact=next?(long?next.lower:next.upper):undefined;
+    const limit=nextContact===undefined?price+sign*atr*.2:long?Math.min(price+atr*.2,nextContact-tick):Math.max(price-atr*.2,nextContact+tick);
+    const steps=Math.max(tick,limit)/tick;
+    const aligned=long?Math.floor(steps+1e-6):Math.ceil(steps-1e-6);
+    const edge=Number((aligned*tick).toFixed(precision));
+    if(!Number.isFinite(edge)||edge<=0||sign*(edge-price)<tick*.999999)return null;
+    bands[i]=long?{lower:price,upper:edge}:{lower:edge,upper:price};
+  }
+  return bands;
+}
 /** Keep distinct source witnesses until band selection; an overlapping pivot
  * witness must not erase a nonoverlapping zone edge at the same price. */
 export function globalPrimaryStructuralObstacles(side:"long"|"short",entry:number,precision:number,cutoff:number,candles:ReadonlyArray<PrimaryTargetCandle>,zones:ReadonlyArray<PrimaryTargetZone>,pivots:ReadonlyArray<{ts:number;price:number;kind:string;confirmedAt:number|null}>,timeframe:string):GlobalPrimaryStructuralTarget[]{
@@ -141,7 +166,7 @@ export const GlobalHorizonContextSchema=z.object({
  * and order authorization. Every price retains its saved candle provenance. */
 export const GlobalDiscretionaryPlanSchema=z.object({
   version:z.enum(["discretionary-plan-v1","discretionary-plan-v2","discretionary-plan-v3","discretionary-plan-v4","discretionary-plan-v5","discretionary-plan-v6","discretionary-plan-v7","discretionary-plan-v8"]),executionPolicy:GlobalExecutionPolicySchema.optional(),side:z.enum(["long","short"]),requiresNewTestAfter:time.optional(),
-  priceZones:z.object({version:z.literal("price-zones-v1"),entry:z.object({lower:price,upper:price,sourceLower:price,sourceUpper:price,sourcePrice:price}),stop:z.object({lower:price,upper:price}),targets:z.array(z.object({lower:price,upper:price})).min(1).max(3),payoffFloor:z.literal(1),payoffLimited:z.boolean(),payoffPolicy:z.literal("staged-weighted-v1").optional()}).optional(),
+  priceZones:z.object({version:z.literal("price-zones-v1"),entry:z.object({lower:price,upper:price,sourceLower:price,sourceUpper:price,sourcePrice:price}),stop:z.object({lower:price,upper:price}),targets:z.array(z.object({lower:price,upper:price})).min(1).max(3),targetBandMethod:z.literal("terminal-atr14-v1").optional(),payoffFloor:z.literal(1),payoffLimited:z.boolean(),payoffPolicy:z.literal("staged-weighted-v1").optional()}).optional(),
   evidence:z.object({kind:z.enum(["local_reclaim","primary_reclaim","held_reclaim"]),timeframe:z.string(),level:price,testTs:time,completedAt:time,extreme:price}).optional(),
   family:z.enum(["range_rotation","ema_pullback","vwap_reversion","breakout_retest","level_retest"]),objectiveTimeframe:z.string(),
   entry:price,stop:price,
@@ -158,7 +183,7 @@ export const GlobalReportSchema = z.object({
   decisionVersion:z.enum(["decision-v1","decision-v2","decision-v3","decision-v4","decision-v5"]).optional(), hierarchy:z.array(GlobalFrameSchema).max(7).optional(),
   targetReviewOf:z.string().regex(/^[0-9a-f]{8}$/).optional(),
   setupSelection:z.object({version:z.enum(["single-setup-v1","single-setup-v2","single-setup-v3","single-setup-v4"]),assessment:z.enum(["long","short","sideways"]),regime:z.enum(["trend","recovery","range","transition"]),rule:z.enum(["trend_continuation","structural_reversal","structure_break","range_reaction","none"]),pathId:z.string().nullable(),side:z.enum(["long","short","none"]),evidence:z.array(z.string()),limitations:z.array(z.string())}).optional(),
-  terminalSetup: z.object({ version: z.literal("terminal-single-v1"), bias: z.enum(["long", "short", "neutral"]), reason: z.string().max(500), rejection: z.string().max(500).optional(), retainedWeekly: z.literal(true).optional(), primaryCloseAt: z.number().int().positive().max(8.64e15).optional(), contextUse:z.literal("advisory").optional() }).optional(),
+  terminalSetup: z.object({ version: z.literal("terminal-single-v1"), bias: z.enum(["long", "short", "neutral"]), reason: z.string().max(500), rejection: z.string().max(500).optional(), retainedWeekly: z.literal(true).optional(), primaryCloseAt: z.number().int().positive().max(8.64e15).optional(), contextUse:z.literal("advisory").optional(), targetBandsRequired:z.literal(true).optional() }).optional(),
   strategy:z.object({version:z.enum(["horizon-v1","horizon-v2"]),targetPolicy:z.enum(["active-zones-v1","legacy-pivots-v1"]).optional(),id:z.enum(["fast","intraday","swing","position","macro"]),name:z.string(),holding:z.string(),entryTimeframe:z.string(),lookbackBars:z.number().int().positive(),majorSwingAtr:z.number().nonnegative(),minimumObjectiveAtr:z.number().nonnegative(),contextLevelIds:z.array(z.string()).optional(),routes:z.array(z.object({pathId:z.string(),side:z.enum(["long","short"]),protectionLevelId:z.string().nullable(),objectiveIds:z.array(z.string()),checkpointIds:z.array(z.string())}))}).optional(),
   entryStudy:GlobalEntryStudySchema.optional(),range:GlobalRangeSchema.nullable().optional(),horizonContext:GlobalHorizonContextSchema.optional(),
   currentMarket:z.object({source:z.string(),quote:z.object({price,ts:time}).optional(),frames:z.array(z.object({timeframe:z.enum(["5m","15m","1H"]),candles:z.array(GlobalCandleSchema).min(1).max(96)})).max(3)}).optional(),
@@ -318,9 +343,11 @@ export const GlobalReportSchema = z.object({
         else if(p.entryBasis.kind!=="entry_reaction"&&p.evidence&&p.evidence.kind!=="held_reclaim"){const e=p.evidence,source=[{timeframe:report.snapshot.timeframe,candles:report.candles},...(report.entryStudy?[report.entryStudy]:[]),...(report.currentMarket?.frames??[])].find(s=>s.timeframe===e.timeframe)?.candles.find(c=>c.ts===e.testTs);if(source)expected=band(original,source.close);}
       }
       if(retained&&z)expected={lower:z.entry.sourceLower,upper:z.entry.sourceUpper};
+      const terminalBands=z?.targetBandMethod&&!retained?globalTerminalTargetBands(report,p):null;
       const policy=p.executionPolicy,entryExpected=policy?.entryRegion==="source_edge"?point(p.side==="long"?expected.lower:expected.upper):{lower:z?.entry.lower??p.entry,upper:z?.entry.upper??p.entry};
       const invalid=!z||z.entry.lower>z.entry.upper||sign*((p.side==="long"?z.entry.lower:z.entry.upper)-p.stop)<=0||z.entry.lower<z.entry.sourceLower&&!near(z.entry.lower,z.entry.sourceLower)||z.entry.upper>z.entry.sourceUpper&&!near(z.entry.upper,z.entry.sourceUpper)||!near(z.entry.sourceLower,expected.lower)||!near(z.entry.sourceUpper,expected.upper)||!near(z.entry.lower,entryExpected.lower)||!near(z.entry.upper,entryExpected.upper)||!near(p.entry,p.side==="long"?entryExpected.upper:entryExpected.lower)||!near(z.stop.lower,Math.min(p.stop,p.stopBasis.price))||!near(z.stop.upper,Math.max(p.stop,p.stopBasis.price))||z.targets.length!==p.targets.length||z.targets.some((b,i)=>{
         const t=p.targets[i];if(b.lower>b.upper||sign*((p.side==="long"?b.lower:b.upper)-p.entry)<=0)return true;
+        if(z.targetBandMethod){const expectedBand=terminalBands?.[i];return b.lower===b.upper||!retained&&(!expectedBand||!near(b.lower,expectedBand.lower)||!near(b.upper,expectedBand.upper));}
         if(retained||near(b.lower,t.price)&&near(b.upper,t.price))return false;
         if(t.basis==="structure_zone")return !report.horizonContext?.zones.some(s=>s.startTs===t.anchorTs&&s.knownAt===t.knownAt&&near(s.lower,b.lower)&&near(s.upper,b.upper)&&(p.side==="long"?s.lower:s.upper)===t.price);
         if(!retained&&(t.basis==="confirmed_swing"||t.basis==="observed_extreme")){const c=report.candles.find(c=>c.ts===t.anchorTs);if(!c)return true;const source=p.side==="long"?band(Math.max(c.open,c.close),c.high):band(c.low,Math.min(c.open,c.close));return !near(b.lower,source.lower)||!near(b.upper,source.upper);}
@@ -347,7 +374,7 @@ export const GlobalReportSchema = z.object({
         const primaryContact=primary[0]?globalPrimaryTargetFirstContact(p.side,p.entryBasis.price,primary[0],report.candles,report.horizonContext?.zones):undefined;
         const local=entryObjective&&(primaryContact===undefined?Boolean(report.terminalSetup):sign*(primaryContact-entryObjective.price)>10**-report.snapshot.pricePrecision)?entryObjective:undefined;
         const primaryZone=report.terminalSetup?.primaryCloseAt!==undefined&&local?.timeframe===report.snapshot.timeframe&&
-          (reaction?.level?.reference==="previous-candle"||p.priceZones?.targets[0]?.lower!==local.price||p.priceZones?.targets[0]?.upper!==local.price);
+          (p.priceZones?.targetBandMethod||reaction?.level?.reference==="previous-candle"||p.priceZones?.targets[0]?.lower!==local.price||p.priceZones?.targets[0]?.upper!==local.price);
         const next=primaryZone?globalCanonicalStructuralTargets(p.side,p.entry,levels,report.candles,report.horizonContext?.zones??[],report.indicators.pivots,report.snapshot.timeframe,local):primary;
         const expected=local?[local,...next.slice(0,2).map(t=>({...t,timeframe:report.snapshot.timeframe}))]:primary.map(t=>({...t,timeframe:report.snapshot.timeframe}));
         const sequenceMatches=version3&&p.targets.length>=expected.length&&expected.every((t,i)=>{

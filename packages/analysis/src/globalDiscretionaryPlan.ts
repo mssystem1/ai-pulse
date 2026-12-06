@@ -124,7 +124,7 @@ export function applyGlobalDiscretionaryPlan(report:GlobalReport,settings:Partia
   const single=Boolean(report.terminalSetup);
   const directional=single&&report.snapshot.timeframe!=="1Wutc";
   const canonical=report.tradePlan;
-  if(!forcedChoice&&canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
+  if(!report.terminalSetup?.targetBandsRequired&&!forcedChoice&&canonical?.state==="confirmed"&&canonical.referenceEntry&&canonical.referenceStop!==null&&(!terminalDirection||terminalDirection===canonical.side))return;
   const study=report.entryStudy?.status==="available"?report.entryStudy:null,bars=study?.candles??report.candles,timeframe=study?.timeframe??report.snapshot.timeframe,last=bars.at(-1),prior=bars.at(-2);
   const primaryLast=report.candles.at(-1),primaryTimeframe=report.snapshot.timeframe;
   const strictExecutionFrame=!legacySourceSelection&&(report.terminalSetup?.primaryCloseAt!==undefined||["1Dutc","1D","1Wutc","1W"].includes(primaryTimeframe));

@@ -158,11 +158,12 @@ export function createTerminalRoutes(cfg: AppConfig, dependencies: TerminalDepen
     const needsWaveTargets=plan?.family==="level_retest"&&plan.targets.some(target=>target.waveProjection);
     const needsPriorCandle=plan?.entryReaction?.level?.reference==="previous-candle";
     const needsHeldReclaim=plan?.evidence?.kind==="held_reclaim";
+    const needsTargetBandMethod=Boolean(plan?.priceZones?.targetBandMethod);
     const needsTargetZones=report.terminalSetup?.primaryCloseAt!==undefined&&!!plan?.entryReaction&&!needsPriorCandle&&plan.targets[0]?.timeframe===report.snapshot.timeframe&&
       plan.priceZones?.targets.some(zone=>zone.lower!==zone.upper);
-    if(report.terminalSetup&&(needsWaveTargets||needsPriorCandle||needsTargetZones||needsHeldReclaim)){
+    if(report.terminalSetup&&(needsWaveTargets||needsPriorCandle||needsTargetZones||needsHeldReclaim||needsTargetBandMethod)){
       res.vary("Accept");
-      if(needsWaveTargets&&!/;\s*pulse-wave-targets=1\s*(?:[,;]|$)/i.test(accept)||needsPriorCandle&&!/;\s*pulse-prior-candle-break=1\s*(?:[,;]|$)/i.test(accept)||needsTargetZones&&!/;\s*pulse-target-zones=1\s*(?:[,;]|$)/i.test(accept)||needsHeldReclaim&&!/;\s*pulse-held-reclaim=1\s*(?:[,;]|$)/i.test(accept)){
+      if(needsWaveTargets&&!/;\s*pulse-wave-targets=1\s*(?:[,;]|$)/i.test(accept)||needsPriorCandle&&!/;\s*pulse-prior-candle-break=1\s*(?:[,;]|$)/i.test(accept)||needsTargetZones&&!/;\s*pulse-target-zones=1\s*(?:[,;]|$)/i.test(accept)||needsHeldReclaim&&!/;\s*pulse-held-reclaim=1\s*(?:[,;]|$)/i.test(accept)||needsTargetBandMethod&&!/;\s*pulse-target-band-method=1\s*(?:[,;]|$)/i.test(accept)){
         snapshot={...snapshot,report:{...report,terminalSetup:{...report.terminalSetup,rejection:"Reload the Terminal to view the complete plan."},discretionaryPlan:undefined,scenario:undefined,strategyMix:undefined}};
       }
     }

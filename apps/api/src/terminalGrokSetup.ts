@@ -28,21 +28,31 @@ export function createTerminalGrokSetup(cfg:AppConfig,provider:typeof fetch=fetc
         await reserve();
         const ids=[...plans.map(plan=>plan.id),"stand_aside"];
         const outlook=globalWaveOutlook(report);
+        const {derivatives}=snapshot.tools;
+        const positioning=derivatives?.status==="available"||derivatives?.status==="partial"
+          ?{source:derivatives.source,knownAt:derivatives.knownAt,openInterest:derivatives.openInterest,openInterestAt:derivatives.openInterestAt,
+            fundingRate:derivatives.fundingRate,fundingObservedAt:derivatives.fundingObservedAt}:undefined;
         const response=await provider(`${cfg.XAI_BASE_URL.replace(/\/$/,"")}/chat/completions`,{
           method:"POST",headers:{authorization:`Bearer ${cfg.XAI_API_KEY}`,"content-type":"application/json"},signal:AbortSignal.timeout(25_000),
           body:JSON.stringify({model:cfg.GROK_COPILOT_MODEL,reasoning_effort:cfg.GROK_REASONING_COPILOT,max_tokens:Math.min(768,cfg.GROK_MAX_OUTPUT_COPILOT),
             response_format:{type:"json_schema",json_schema:{name:"terminal_setup_vote",strict:true,schema:{type:"object",properties:{id:{type:"string",enum:ids},reason:{type:"string"}},required:["id","reason"],additionalProperties:false}}},
             messages:[{role:"system",content:"Review eligible price-action setups as one input to PULSE. Select exactly one supplied id or stand_aside. Compare the defended level and invalidation, the nearest opposing area and staged exits, momentum, and any confirmed swing pattern. Use only supplied evidence. Give one short reason; do not propose new prices, trade execution, or predict a fill."},
-              {role:"user",content:JSON.stringify({market:snapshot.instId,timeframe:snapshot.timeframe,primaryCloseAt:report.terminalSetup?.primaryCloseAt,plans,
+              {role:"user",content:JSON.stringify({market:snapshot.instId,timeframe:snapshot.timeframe,primaryCloseAt:report.terminalSetup?.primaryCloseAt,quote:report.currentMarket?.quote,plans,
                 candles:report.candles.slice(-12),rsi:report.indicators.rsi.points.slice(-4),atr:report.indicators.atr.points.at(-1),
+                ema:report.indicators.ema?.map(series=>({period:series.period,point:series.points.at(-1)})),
+                vwap:report.indicators.vwap?.points.at(-1),volumeRatio:report.indicators.volumeRatio,positioning,
                 context:report.hierarchy,pattern:outlook?.pattern,counts:report.waveCount,recovery:terminalRecoveryEvidence(report)})}]})
         });
-        if(!response.ok)throw new Error("Grok setup review is temporarily unavailable.");
-        const body=await response.json() as {choices?:{message?:{content?:string}}[]};
+        if(!response.ok){
+          console.warn(JSON.stringify({event:"terminal_grok_setup_provider_error",status:response.status}));
+          throw new Error("Grok setup review is temporarily unavailable.");
+        }
+        const body=await response.json() as {model?:string;choices?:{message?:{content?:string}}[]};
         const raw=body.choices?.[0]?.message?.content;
         const answer=raw?JSON.parse(raw) as Partial<Vote>:null;
         if(!answer?.id||!ids.includes(answer.id)||typeof answer.reason!=="string"||!answer.reason.trim())throw new Error("Grok returned an invalid setup selection.");
-        return {id:answer.id,reason:answer.reason.trim().slice(0,320),model:cfg.GROK_COPILOT_MODEL};
+        const model=typeof body.model==="string"&&/^[\w.-]{1,120}$/.test(body.model)?body.model:cfg.GROK_COPILOT_MODEL;
+        return {id:answer.id,reason:answer.reason.trim().slice(0,320),model};
       })();
       reviews.set(key,{fingerprint,vote:pending});
       if(reviews.size>200)reviews.delete(reviews.keys().next().value!);

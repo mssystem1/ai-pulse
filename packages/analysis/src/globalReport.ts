@@ -344,6 +344,7 @@ export function prepareGlobalReport(input: { market: GlobalPreparationMarket; ti
   else report.tradePlan = selectGlobalTradePlan(report);
   if(input.marketEvidence)report.marketEvidence=structuredClone(primaryCloseAt===null?input.marketEvidence:input.marketEvidence.filter(e=>e.coverage.knownAt<=primaryCloseAt&&e.coverage.capturedAt<=primaryCloseAt));
   if(input.terminal)report.terminalSetup=terminalSetupContext(report,primaryCloseAt);
+  if(report.terminalSetup&&primaryCloseAt!==null&&input.executionSettings?.sourceSelection!=="legacy-v4")report.terminalSetup.targetBandsRequired=true;
   const expectedClose=primaryCloseAt===null?null:candleCloseTime(primaryCloseAt,market.bar);
   if(report.terminalSetup&&expectedClose!==null&&cutoff>expectedClose+60_000)report.terminalSetup.rejection=terminalMissingPrimaryReason;
   if(input.terminal)applyTerminalDiscretionaryPlan(report,input.executionSettings);
