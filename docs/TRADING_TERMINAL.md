@@ -71,7 +71,15 @@ After a selloff, a hold above a reclaimed swing and an RSI14 recovery can qualif
 
 **Conditional recovery long** identifies support from the selected daily or weekly chart, with the time of its next close. The research variant uses a sweep of previously known support, a close at least 0.25 ATR above it, a lower wick covering at least 35% of the range, and volume at least 1.5 times the previous 20 completed bars. The previous RSI14 must be 40 or lower. Its illustrative limit uses the lower body edge. PULSE prices fixed protection below the sweep low and checks the nearest resistance and staged exits. The research candidate has no follow action.
 
-In the December 6 BTC replay, the daily candle reclaimed 41,540.70 USDT on 3.10 times its prior average volume. It closed at 04:00 Samara time and supplied a research limit of 43,078.90, a fixed stop of 40,002.45, and TP1 at 45,489.20–45,914.30. Subsequent OKX five-minute candles touched the limit and the first target in that order. The weekly support watch identified 41,241.70, with its own next close on December 7 at 04:00 Samara time.
+In the December 6 BTC replay, the daily candle reclaimed 41,540.70 USDT on 3.10 times its prior average volume. It closed at 04:00 Samara time and supplied a research limit of 43,078.90 and a fixed stop of 40,002.45. The 04:50 OKX five-minute candle touched the limit. The replay through 21:00 Samara time reached a high of 47,312.40 after that touch.
+
+| Target | Zone (USDT) | Planned exit | Observed price path |
+| --- | ---: | ---: | --- |
+| TP1 | 45,489.20–45,914.30 | 50% | Reached in the 16:15 candle |
+| TP2 | 55,134.00–58,952.60 | 30% | Pending at 21:00 |
+| TP3 | 60,574.50–62,234.30 | 20% | Pending at 21:00 |
+
+The weekly support watch identified 41,241.70, with its own next close on December 7 at 04:00 Samara time.
 
 The earlier replay covered BTC, ETH, SOL, XRP, and LTC with 900 daily bars per asset and up to 464 weekly bars per asset. It used only candles completed by each assessment to build candidates, then checked subsequent price touches. Five-minute or hourly data resolved 16 cases where the primary candle obscured event order. Under that price-touch model, 6 of 26 daily candidates reached TP1 first after entry, 7 hit their stop first, and 13 reached TP1 before entry. Of 8 weekly candidates, 3 reached TP1 first after entry, 1 hit its stop first, and 4 reached TP1 before entry. TP1 can represent a partial exit. This sample supports keeping the early reclaim in research.
 

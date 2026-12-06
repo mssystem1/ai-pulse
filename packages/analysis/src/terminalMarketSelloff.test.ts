@@ -45,7 +45,12 @@ test("the Dec 5 BTC support sweep prices a daily recovery only after its own clo
   assert.equal(plan.entry,43_078.90);
   assert.equal(plan.stopBasis.price,40_787.10);
   assert.ok(plan.stop<plan.stopBasis.price);
-  assert.deepEqual(plan.priceZones?.targets[0],{lower:45_489.20,upper:45_914.30});
+  assert.deepEqual(plan.priceZones?.targets,[
+    {lower:45_489.20,upper:45_914.30},
+    {lower:55_134.00,upper:58_952.60},
+    {lower:60_574.50,upper:62_234.30},
+  ]);
+  assert.deepEqual(plan.executionPolicy?.targetAllocations,[0.5,0.3,0.2]);
   assert.equal(plan.executionPolicy?.eventAfter,next);
   assert.notEqual(dailyReport.discretionaryPlan?.entryReaction?.kind,"participation_reclaim");
   assert.equal(terminalParticipationReclaim(replay("1Dutc",next+1,43_078.90,true)),undefined);

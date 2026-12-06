@@ -107,7 +107,14 @@ function SetupCard({ report, recoveryCandidate, onFollow, onAsk, canFollow }: { 
     <div className="terminal-metrics">
       <ToolMetric label="Illustrative limit" value={terminalPrice(research.plan.entry, report.snapshot.pricePrecision)} />
       <ToolMetric label="Hard stop" value={terminalPrice(research.plan.stop, report.snapshot.pricePrecision)} />
-      {research.plan.priceZones?.targets.map((zone, index) => <ToolMetric key={index} label={`TP${index + 1}`} value={globalPriceBandText(report, zone)} note={index===0&&research.firstTargetR!=null?`${research.firstTargetR.toFixed(2)}R to first target`:undefined} />)}
+      {research.plan.priceZones?.targets.map((zone, index) => {
+        const allocation = research.plan.executionPolicy?.targetAllocations[index];
+        const notes = [
+          ...(allocation !== undefined ? [`${Math.round(allocation * 100)}% planned`] : []),
+          ...(index === 0 && research.firstTargetR != null ? [`${research.firstTargetR.toFixed(2)}R to first target`] : []),
+        ];
+        return <ToolMetric key={index} label={`TP${index + 1}`} value={globalPriceBandText(report, zone)} note={notes.join(" · ")} />;
+      })}
     </div>
     <p>PULSE can publish a new long after its entry and confirmation rules pass.</p>
   </div> : recovery && <div className="terminal-next" data-recovery-candidate="conditional">
