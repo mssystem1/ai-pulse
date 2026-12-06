@@ -6,12 +6,39 @@ import {globalSetupAdmission} from "./globalSetupAdmission.js";
 
 const escape=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]!));
 const selectedCard=(report:GlobalReport,options:GlobalChartOptions)=>{const cards=globalTradeCards(report);return cards.find(c=>c.key===options.selectedPathId||c.pathId===options.selectedPathId)??cards.find(c=>c.selected)??cards[0];};
+
+function chartTrade(report:GlobalReport,options:GlobalChartOptions){
+  const research=options.researchPlan;
+  if(!research)return {card:selectedCard(report,options),zones:report.discretionaryPlan?.priceZones};
+  const zones=research.priceZones;
+  const entry=zones?.entry??{lower:research.entry,upper:research.entry};
+  const targets=research.targets.map((target,i)=>{
+    const zone=zones?.targets[i];
+    return {price:zone?(research.side==="long"?zone.lower:zone.upper):target.price};
+  });
+  return {card:{key:"recovery-research",pathId:"recovery-research",side:research.side,confirmed:false,
+    entry:globalPriceBandText(report,entry),targets,
+    plan:{referenceEntry:[entry.lower,entry.upper],referenceStop:research.stop,state:"conditional" as const,triggerLevelId:null}},zones};
+}
+
+export function globalChartTradeScaleValues(report:GlobalReport,options:GlobalChartOptions={}){
+  const {card,zones}=chartTrade(report,options);
+  if(!card)return [];
+  return [...(card.plan.referenceEntry??[]),...(card.plan.referenceStop===null?[]:[card.plan.referenceStop]),
+    ...card.targets.map(target=>target.price),...(zones?[zones.stop.lower,zones.stop.upper,...zones.targets.flatMap(zone=>[zone.lower,zone.upper])]:[])];
+}
+
+export function globalChartWaveSide(report:GlobalReport,options:GlobalChartOptions={}){
+  if(options.researchPlan)return options.researchPlan.side;
+  return report.terminalSetup&& !globalSetupAdmission(report).blockers.includes("recovery_priority")?selectedCard(report,options)?.side:undefined;
+}
+
 const clearsNativeQuoteLabel=(y:number,options:GlobalChartOptions)=>(options.priceBadgeAvoidYs??[]).every(reserved=>!Number.isFinite(reserved)||Math.abs(reserved-y)>=26);
 /** The exact visible badge centers, shared with the export's ordinary axis.
  * Reserving this gutter never moves a trade price or changes the scale. */
 export function globalTradePriceBadgeYs(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions={}){
-  const card=selectedCard(report,options),p=card?.plan,labeled:number[]=[];
-  if(report.terminalSetup&&globalSetupAdmission(report).blockers.includes("recovery_priority"))return labeled;
+  const {card}=chartTrade(report,options),p=card?.plan,labeled:number[]=[];
+  if(!options.researchPlan&&report.terminalSetup&&globalSetupAdmission(report).blockers.includes("recovery_priority"))return labeled;
   if(!card||!p?.referenceEntry||p.referenceStop===null)return labeled;
   for(const price of [card.side==="long"?p.referenceEntry[1]:p.referenceEntry[0],p.referenceStop,...card.targets.map(t=>t.price)]){
     const y=g.y(price);if(y!==null&&y>=g.top&&y<=g.bottom&&clearsNativeQuoteLabel(y,options)&&labeled.every(prior=>Math.abs(prior-y)>=17))labeled.push(y);
@@ -30,11 +57,12 @@ function ledgerGap(top:number,bottom:number,height:number,occupied:Array<{top:nu
 /** One position drawing and one conditional route through saved entry/target
  * prices. Future horizontal spacing is illustrative, never a target date. */
 export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordinates,options:GlobalChartOptions){
-  if(report.terminalSetup?.rejection)return "";
-  const cards=globalTradeCards(report),card=selectedCard(report,options);
+  const research=Boolean(options.researchPlan);
+  if(!research&&report.terminalSetup?.rejection)return "";
+  const {card,zones}=chartTrade(report,options);
   const admission=globalSetupAdmission(report);
-  if(report.terminalSetup&&admission.blockers.includes("recovery_priority"))return "";
-  const zh=report.lang==="zh",tracking=report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed",blocked=Boolean(report.discretionaryPlan)&&!admission.geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
+  if(!research&&report.terminalSetup&&admission.blockers.includes("recovery_priority"))return "";
+  const zh=report.lang==="zh",tracking=!research&&report.terminalSetup?.retainedWeekly&&report.scenario?.state==="entry_observed",blocked=!research&&Boolean(report.discretionaryPlan)&&!admission.geometryEligible,future=g.right-g.historyEnd,price=(n:number)=>n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:report.snapshot.pricePrecision});
   const txt=(x:number,y:number,s:unknown,color="#c9d8e9",size=10,anchor="start")=>`<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-size="${size}">${escape(s)}</text>`;
   const p=card?.plan;
   if(!card||!p?.referenceEntry||p.referenceStop===null){
@@ -43,10 +71,10 @@ export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordina
   }
   const entry=card.side==="long"?p.referenceEntry[1]:p.referenceEntry[0];
   const rows=[{role:"Entry",price:entry,color:"#ffcb76"},{role:"SL",price:p.referenceStop,color:"#f0738c"},...card.targets.map((t,i)=>({role:`TP${i+1}`,price:t.price,color:"#53dabb"}))];
-  const zones=report.discretionaryPlan?.priceZones;
   const rowBand=(index:number)=>zones?(index===0?zones.entry:index===1?zones.stop:zones.targets[index-2]):undefined;
   const rowText=(index:number)=>{const zone=rowBand(index);return zone?globalPriceBandText(report,zone):index===0?card.entry:price(rows[index].price);};
   let svg=`<g data-trade-plan="${escape(card.key)}" data-confirmed="${card.confirmed}" data-price-labels="exact">`;
+  if(research)svg+=txt(g.historyEnd+12,g.top+20,zh?"仅供研究 · 无入场":"RESEARCH ONLY · NO ENTRY","#ffcb76",9);
   if(p.state==="avoid"&&!tracking)svg+=txt(g.historyEnd+12,g.top+22,zh?"\u65e0\u65b0\u5165\u573a / \u4ec5\u4f9b\u590d\u6838":"NO ENTRY / REFERENCES FOR REVIEW","#ffcb76",9);
   // Start at the conditional entry. Connecting today's close to a remote entry
   // invents an unsupported pullback/rebound forecast, even with a dashed line.
@@ -84,13 +112,13 @@ export function globalTradeAnnotations(report:GlobalReport,g:GlobalChartCoordina
   const ledgerY=ledgerGap(g.top,g.bottom,ledgerHeight,occupied,mean>(g.top+g.bottom)/2),lx=g.historyEnd+14,lw=Math.max(100,future-30);
   if(ledgerY!==null){
   svg+=`<g data-trade-price-ledger="${escape(card.key)}" data-layout-status="clear-forecast-gap"><rect x="${lx}" y="${ledgerY}" width="${lw}" height="${ledgerHeight}" rx="5" fill="#0f1c2b" fill-opacity=".96" stroke="#3b4c60"/>`;
-  const heading=tracking?`${card.side.toUpperCase()} / ENTRY OBSERVED`:blocked?`${card.side==="long"?"LONG":"SHORT"} / NO ENTRY`:report.discretionaryPlan?`CONDITIONAL ${card.side==="long"?"LONG":"SHORT"}`:`${card.side==="long"?"LONG / BUY":"SHORT / SELL"} · ${card.confirmed?zh?"已确认":"signal confirmed":zh?"计划":"planned"}`;
+  const heading=research?(zh?"反弹做多 · 研究候选":"RECOVERY LONG · RESEARCH"):tracking?`${card.side.toUpperCase()} / ENTRY OBSERVED`:blocked?`${card.side==="long"?"LONG":"SHORT"} / NO ENTRY`:report.discretionaryPlan?`CONDITIONAL ${card.side==="long"?"LONG":"SHORT"}`:`${card.side==="long"?"LONG / BUY":"SHORT / SELL"} · ${card.confirmed?zh?"已确认":"signal confirmed":zh?"计划":"planned"}`;
   svg+=txt(lx+10,ledgerY+17,zh&&blocked?"无新入场 / 仅供复核":heading,blocked?"#ffcb76":card.side==="long"?"#53dabb":"#f0738c",11);
   rows.forEach((row,i)=>{svg+=txt(lx+10,ledgerY+37+i*18,row.role,row.color,10)+txt(lx+lw-9,ledgerY+37+i*18,rowText(i),row.color,zones?9:10,"end");});
   if(zones)svg+=txt(lx+10,ledgerY+37+rows.length*18,`${zh?"硬止损":"Hard SL"}: ${price(p.referenceStop)}`,"#f0738c",10);
   svg+="</g>";
   }else svg+=`<g data-trade-price-ledger="${escape(card.key)}" data-layout-status="omitted-no-clear-gap"/>`;
-  const alternative=cards.find(c=>c.key!==card.key&&c.side!==card.side);
+  const alternative=!research&&globalTradeCards(report).find(c=>c.key!==card.key&&c.side!==card.side);
   if(alternative)svg+=txt(g.historyEnd+14,g.bottom-4,zh?"反向计划的 Entry / SL / TP 见下表。":"Other side: Entry / SL / TP in the plan below.","#9eafc5",8);
   return svg+"</g>";
 }

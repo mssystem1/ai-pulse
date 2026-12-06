@@ -57,7 +57,7 @@ function equalLegs(pivots:GlobalAnchor[],candles:Candle[],side:Direction,frame:s
 
 /** The optional quote selects which completed-candle references are still
  * ahead on the chart. Trigger confirmation and plan pricing use closed bars. */
-export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
+export function globalWaveOutlook(report:GlobalReport,liveQuote?:number,setupSide?:"long"|"short"){
   const frame=report.snapshot.timeframe,asOf=Date.parse(report.snapshot.observedAt);
   const candles=report.candles.filter(c=>c.confirmed&&(candleCloseTime(c.ts,frame)??Infinity)<=asOf);
   const last=candles.at(-1),previous=candles.at(-2);
@@ -66,7 +66,9 @@ export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
   const candleByTime=new Map(candles.map(c=>[c.ts,c]));
   const known=(a:GlobalAnchor)=>a.confirmedAt!==null&&candleByTime.has(a.ts)&&candleByTime.has(a.confirmedAt)&&(candleCloseTime(a.confirmedAt,frame)??Infinity)<=cutoff;
   const pivots=report.indicators.pivots.filter(known).sort((a,b)=>a.ts-b.ts);
-  const reclaim=heldSwingReclaim(pivots,candles,frame)??(report.terminalSetup?terminalRecoveryEvidence(report).reclaim:null);
+  const observedReclaim=heldSwingReclaim(pivots,candles,frame)??(report.terminalSetup?terminalRecoveryEvidence(report).reclaim:null);
+  const setupDirection=setupSide==="long"?"up":setupSide==="short"?"down":null;
+  const reclaim=setupDirection&&observedReclaim?.direction!==setupDirection?null:observedReclaim;
   const wave=report.waveCount;
   const anchors=wave.status==="candidate"&&wave.anchors.length>=3&&wave.anchors.every(known)?wave.anchors:[];
   const origin=anchors[0],one=anchors.find(a=>a.label==="1"),two=anchors.find(a=>a.label==="2"),b=anchors.find(a=>a.label==="B"),c=anchors.find(a=>a.label?.startsWith("C"));
@@ -126,7 +128,7 @@ export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
     ?setupBias==="short"&&last.close<ema&&rsi<50?"down":setupBias==="long"&&last.close>ema&&rsi>50?"up":null
     :null;
   const structuralDirection=assessment==="long"?"up":assessment==="short"?"down":null;
-  const leadDirection=reclaim?.direction??structuralDirection??fallback??(countValid?direction:null);
+  const leadDirection=setupDirection??reclaim?.direction??structuralDirection??fallback??(countValid?direction:null);
   const selected=paths.find(candidate=>candidate.direction===leadDirection)??null;
   const plan=report.discretionaryPlan;
   const confirmedPlan=reclaim&&selected&&plan?.evidence?.kind==="held_reclaim"&&plan.evidence.completedAt===reclaim.knownAt&&(plan.side==="long")===(leadDirection==="up")?plan:null;
@@ -143,7 +145,7 @@ export function globalWaveOutlook(report:GlobalReport,liveQuote?:number){
   })():selected&&reclaim?.direction==="up"?{...selected,trigger:{price:reclaim.level,ts:reclaim.testTs,basis:"confirmed-swing" as const},brokenAtClose:true}:selected;
   const supportsCount=Boolean(path&&countValid&&path.direction===direction);
   const opposing=paths.find(candidate=>candidate.direction!==leadDirection&&(candidate.direction==="up"?candidate.trigger.price>last.close:candidate.trigger.price<last.close));
-  const lead=path?{path,basis:reclaim?"held-reclaim" as const:structuralDirection||fallback?"structure" as const:"elliott" as const,
+  const lead=path?{path,basis:reclaim?"held-reclaim" as const:setupDirection||structuralDirection||fallback?"structure" as const:"elliott" as const,
     invalidation:reclaim?{price:reclaim.protection,ts:reclaim.testTs}:supportsCount?invalidation:opposing?.trigger}:null;
   const pattern=patterns.find(candidate=>candidate.direction===leadDirection)??null;
   return {phase,cutoff,close:last.close,anchors:countValid?anchors:[],paths,invalidation,lead,reclaim,pattern,supportsCount,rsi,priorRsi,...participation};

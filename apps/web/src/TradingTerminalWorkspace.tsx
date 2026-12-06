@@ -99,25 +99,29 @@ function SetupCard({ report, recoveryCandidate, onFollow, onAsk, canFollow }: { 
   const recoveryWatch = admission.blockers.includes("recovery_priority");
   const outlook = report.terminalSetup?.bias==="short" ? "Bearish bias" : report.terminalSetup?.bias==="long" ? "Bullish bias" : "No qualified setup";
   const scenario=report.scenario;
-  const research = !admission.geometryEligible ? recoveryCandidate : undefined;
-  const recovery = !admission.geometryEligible && !research ? terminalRecoveryWatch(report) : undefined;
-  const recoveryCondition = research ? <div className="terminal-next" data-recovery-candidate="research">
-    <b>Recovery long · research candidate</b>
-    <p>The {frameName(report.snapshot.timeframe)} candle reclaimed {terminalPrice(research.support, report.snapshot.pricePrecision)}{research.volumeRatio != null ? ` on ${research.volumeRatio.toFixed(2)}× its prior 20-bar average volume` : ""}. Confirmed {terminalUtc(research.establishedAt)}.</p>
-    <div className="terminal-metrics">
-      <ToolMetric label="Illustrative limit" value={terminalPrice(research.plan.entry, report.snapshot.pricePrecision)} />
-      <ToolMetric label="Hard stop" value={terminalPrice(research.plan.stop, report.snapshot.pricePrecision)} />
-      {research.plan.priceZones?.targets.map((zone, index) => {
-        const allocation = research.plan.executionPolicy?.targetAllocations[index];
-        const notes = [
-          ...(allocation !== undefined ? [`${Math.round(allocation * 100)}% planned`] : []),
-          ...(index === 0 && research.firstTargetR != null ? [`${research.firstTargetR.toFixed(2)}R to first target`] : []),
-        ];
-        return <ToolMetric key={index} label={`TP${index + 1}`} value={globalPriceBandText(report, zone)} note={notes.join(" · ")} />;
-      })}
-    </div>
-    <p>PULSE can publish a new long after its entry and confirmation rules pass.</p>
-  </div> : recovery && <div className="terminal-next" data-recovery-candidate="conditional">
+  if (recoveryCandidate) {
+    const {plan,support,volumeRatio,establishedAt,firstTargetR}=recoveryCandidate;
+    const entry=plan.priceZones?.entry??{lower:plan.entry,upper:plan.entry};
+    return <section className="terminal-panel terminal-setup" aria-labelledby="terminal-setup-heading" data-recovery-candidate="research">
+      <div className="terminal-section-heading"><div><span className="terminal-eyebrow">{frameName(report.snapshot.timeframe)} setup</span><h3 id="terminal-setup-heading">Recovery long · research candidate</h3><p>The {frameName(report.snapshot.timeframe)} candle reclaimed {terminalPrice(support, report.snapshot.pricePrecision)}{volumeRatio != null ? ` on ${volumeRatio.toFixed(2)}× its prior 20-bar average volume` : ""}. Confirmed {terminalUtc(establishedAt)}.</p></div></div>
+      <div className="terminal-metrics">
+        <ToolMetric label="Illustrative limit" value={globalPriceBandText(report,entry)} />
+        <ToolMetric label="Hard stop" value={terminalPrice(plan.stop, report.snapshot.pricePrecision)} />
+        {plan.targets.map((target,index) => {
+          const zone=plan.priceZones?.targets[index]??{lower:target.price,upper:target.price};
+          const allocation=plan.executionPolicy?.targetAllocations[index];
+          const notes=[
+            ...(allocation !== undefined ? [`${Math.round(allocation * 100)}% planned`] : []),
+            ...(index === 0 && firstTargetR != null ? [`${firstTargetR.toFixed(2)}R to first target`] : []),
+          ];
+          return <ToolMetric key={index} label={`TP${index + 1}`} value={globalPriceBandText(report,zone)} note={notes.join(" · ")} />;
+        })}
+      </div>
+      <p>PULSE can publish a new long after its entry and confirmation rules pass.</p>
+    </section>;
+  }
+  const recovery = !admission.geometryEligible ? terminalRecoveryWatch(report) : undefined;
+  const recoveryCondition = recovery && <div className="terminal-next" data-recovery-candidate="conditional">
     <b>Conditional recovery long</b>
     <p>{frameName(recovery.timeframe)} support at {terminalPrice(recovery.support.price, report.snapshot.pricePrecision)} was known before the forming candle. The next check is the {frameName(recovery.timeframe)} close at {terminalUtc(recovery.nextClose)}.</p>
     <p>Watch for a sweep below support and a close back above it on elevated volume. The reclaim rule measures wick size, advance from support, the fixed stop and room to resistance.</p>
@@ -131,7 +135,6 @@ function SetupCard({ report, recoveryCandidate, onFollow, onAsk, canFollow }: { 
         return <ToolMetric key={target.id} label={`TP${i+1}`} value={globalPriceBandText(report,target)} note={`${Math.round(target.allocation*100)}% planned · ${exit?`Reached ${terminalUtc(exit.at)}`:"Still open in price tracking"}`}/>;
       })}</div>
       <details><summary>Original setup evidence</summary><p>Published {terminalUtc(scenario.startedAt)}. Entry source {frameName(scenario.definition.sourceTimeframe)}, confirmed {terminalUtc(scenario.definition.sourceKnownAt)}. Hard-stop source {frameName(scenario.definition.stopBasis.timeframe)}.</p>{references.lines.map((line,i)=><p key={i}>{line}</p>)}</details>
-      {recoveryCondition}
     </section>;
   }
   if(recoveryWatch)return <section className="terminal-panel terminal-setup" aria-labelledby="terminal-setup-heading">
@@ -469,6 +472,9 @@ function TradingTerminalContent({ wallet, networkKey, lang = "en", onNavigate, o
   const currentQuote = liveQuote?.instId === instId && passTime.now !== null && passTime.now - liveQuote.ts <= 30000 && liveQuote.ts <= passTime.now + 5000 ? liveQuote : undefined;
   const roles = terminalFrameRoles[timeframe];
   const selectedCard = selectedMarket ? globalTradeCards(selectedMarket.report)[0] : null;
+  const trackingWeekly = selectedMarket?.report.terminalSetup?.retainedWeekly && selectedMarket.report.scenario?.state === "entry_observed";
+  const selectedResearch = selectedMarket?.recoveryCandidate && !trackingWeekly && !globalSetupAdmission(selectedMarket.report).geometryEligible
+    ? selectedMarket.recoveryCandidate : undefined;
   const reviewedFollow = reviewFollow && terminalFollowReviewMatches(reviewFollow, wallet, instId, timeframe) ? reviewFollow : null;
   const reviewedFollowCard = reviewedFollow ? globalTradeCards(reviewedFollow.report)[0] : null;
   const reviewedFollowRestriction = reviewedFollow ? terminalFollowRestriction(reviewedFollow.report) : null;
@@ -500,9 +506,9 @@ function TradingTerminalContent({ wallet, networkKey, lang = "en", onNavigate, o
     <div className="terminal-market-pane" hidden={view === "positions" || view === "activity"}><section className="terminal-market-controls"><TerminalMarketSelector instId={instId} marketInput={marketInput} onInput={setMarketInput} onChoose={chooseMarket} disabled={Boolean(busy)} /><div><span className="terminal-field-label">Primary timeframe</span><div className="terminal-frames" role="group" aria-label="Primary timeframe">{TERMINAL_FRAMES.map(frame => <button type="button" key={frame} aria-pressed={timeframe === frame} onClick={() => setTimeframe(frame)}>{frameName(frame)}</button>)}</div></div><div className="terminal-frame-roles"><span>Execution tools <b>{roles.entry}</b></span><span>Context <b>{roles.context}</b></span><small>Value context: {roles.window} · UTC</small></div><button type="button" disabled={!active || marketBusy} onClick={() => void refreshMarket(true)}>{marketBusy ? "Checking sources…" : "Refresh evidence"}</button></section>
       {active && quoteError && <p className="terminal-hint" role="status">Current ticker: {quoteError}</p>}
       {marketError && <div className="terminal-notice terminal-error" role="alert"><div><p>{marketError}</p>{!selectedMarket && <small>{instId} ? {frameName(timeframe)} chart and indicators need a valid market snapshot.</small>}</div><button type="button" disabled={marketBusy} onClick={() => void refreshMarket(true)}>Retry market</button>{selectedMarket && <small>The displayed assessment is retained from {terminalUtc(selectedMarket.observedAt)}. New entry monitoring requires fresh evidence.</small>}</div>}
-      {selectedMarket ? <><div className="terminal-market-clock"><strong>{instId} · {frameName(timeframe)}</strong><span>Assessment {terminalUtc(selectedMarket.observedAt)}</span><span><b>{currentQuote ? "Current quote" : "Saved quote at assessment"}</b> {terminalPrice(currentQuote?.price ?? selectedMarket.report.currentMarket?.quote?.price, terminalPricePrecision(currentQuote?.price ?? selectedMarket.report.currentMarket?.quote?.price))} · {terminalUtc(currentQuote?.ts ?? selectedMarket.report.currentMarket?.quote?.ts)}</span><span>Completed primary close {terminalPrice(selectedMarket.report.snapshot.price)}</span></div><div hidden={view!=="market"}><SetupCard report={selectedMarket.report} recoveryCandidate={selectedMarket.recoveryCandidate} onFollow={() => { if (wallet) setReviewFollow(terminalFollowReview(selectedMarket, wallet)); }} onAsk={ask} canFollow={active && Boolean(selectedMarket.setupVersionId) && !busy && !marketBusy && !marketError} />
+      {selectedMarket ? <><div className="terminal-market-clock"><strong>{instId} · {frameName(timeframe)}</strong><span>Assessment {terminalUtc(selectedMarket.observedAt)}</span><span><b>{currentQuote ? "Current quote" : "Saved quote at assessment"}</b> {terminalPrice(currentQuote?.price ?? selectedMarket.report.currentMarket?.quote?.price, terminalPricePrecision(currentQuote?.price ?? selectedMarket.report.currentMarket?.quote?.price))} · {terminalUtc(currentQuote?.ts ?? selectedMarket.report.currentMarket?.quote?.ts)}</span><span>Completed primary close {terminalPrice(selectedMarket.report.snapshot.price)}</span></div><div hidden={view!=="market"}><SetupCard report={selectedMarket.report} recoveryCandidate={selectedResearch} onFollow={() => { if (wallet) setReviewFollow(terminalFollowReview(selectedMarket, wallet)); }} onAsk={ask} canFollow={active && Boolean(selectedMarket.setupVersionId) && !busy && !marketBusy && !marketError} />
         {aiReady&&<section className="terminal-panel terminal-next"><div className="terminal-section-heading"><div><h3>Grok setup review</h3><p role="status">{selectedMarket.setupReview?.reason??"Grok compares candidates and looks for opposing evidence. PULSE verifies the sources and decides which setup qualifies."}</p>{selectedMarket.setupReview?.model&&<small>{selectedMarket.setupReview.decision==="stand_aside"?"PULSE held the setup":"PULSE selected the setup"} · {selectedMarket.setupReview.model}</small>}</div><button type="button" className="terminal-primary" disabled={marketBusy} onClick={()=>void refreshMarket(true,true)}>Review with Grok</button></div></section>}
-        <section className="global-chart-panel terminal-chart"><GlobalMarketChart report={selectedMarket.report} selectedPathId={selectedCard?.key ?? null} viewportIdentity={`terminal:${instId}:${timeframe}`} currentQuote={currentQuote} currentCandle={currentCandle} indicatorWallet={wallet} terminalIndicators={selectedIndicators} /><TerminalPositioningStudies source={selectedMarket.tools.derivatives}/></section></div>
+        <section className="global-chart-panel terminal-chart"><GlobalMarketChart report={selectedMarket.report} selectedPathId={selectedResearch ? null : selectedCard?.key ?? null} researchPlan={selectedResearch?.plan} viewportIdentity={`terminal:${instId}:${timeframe}`} currentQuote={currentQuote} currentCandle={currentCandle} indicatorWallet={wallet} terminalIndicators={selectedIndicators} /><TerminalPositioningStudies source={selectedMarket.tools.derivatives}/></section></div>
         <div hidden={view!=="tools"}><TerminalRetainedMarketTools visible={view==="tools"} key={instId} onToolsChange={updateIndicatorMarket} token={token} active={active} market={selectedMarket} onAsk={ask} onRadar={(price, outside) => { setRadarBoundary(String(price)); setRadarSide(outside); setRadarDetector(outside === "below" ? "sweep_reclaim" : "breakout_acceptance"); setRadarOpen(true); setView("radar"); window.setTimeout(() => document.querySelector(".terminal-radar")?.scrollIntoView({ behavior: "smooth", block: "start" }), 30); }} /></div>
       </> : !marketError && <section className="terminal-panel terminal-empty"><strong>{marketBusy ? `Loading ${instId} · ${frameName(timeframe)} evidence…` : active ? "Select a market to inspect" : "Market evidence opens with an active pass"}</strong><p>{active ? "Each timeframe uses its own structure, execution policy, value window and risk references." : "Your report purchases stay in Global Market. Terminal has its own market selection and ongoing workspace."}</p></section>}
       <section hidden={view!=="radar"} className="terminal-panel terminal-radar"><div className="terminal-section-heading"><div><span className="terminal-eyebrow">A market event · independent of a setup</span><h3>Market Radar</h3><p>Detect an ordered sequence around your level. See each stage, its timestamp, and the next required event.</p></div><button type="button" className="terminal-primary" disabled={!active || Boolean(busy)} onClick={() => { setRadarOpen(previous => !previous); if (!radarBoundary && selectedMarket) setRadarBoundary(String(selectedMarket.report.snapshot.price ?? "")); }}>Create Radar</button></div><div className="terminal-feature-grid"><div><h4>Sweep &amp; reclaim</h4><p>Move beyond a boundary → return inside → later hold. A wick alone does not finish the sequence.</p></div><div><h4>Breakout acceptance</h4><p>Completed break → later hold or retest. See acceptance separately from initial penetration.</p></div><div><h4>Breakout failure</h4><p>Break outside → return inside → later failed hold. Review its relevance to an existing position.</p></div></div>

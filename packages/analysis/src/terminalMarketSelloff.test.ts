@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
 import {candleCloseTime,GlobalReportSchema} from "@pulse/schemas";
-import {globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook,terminalRecoveryWatch} from "@pulse/domain";
+import {globalChartTradeScaleValues,globalChartWaveSide,globalDecision,globalDefaultChartLayers,globalReportChartSvg,globalSetupAdmission,globalWaveOutlook,terminalRecoveryWatch} from "@pulse/domain";
 import type {SpotMarketContext} from "@pulse/market";
 import {createTerminalMarketSnapshot} from "./terminalMarket.js";
 import {applyGlobalDiscretionaryPlan,terminalParticipationReclaim} from "./globalDiscretionaryPlan.js";
@@ -77,7 +77,22 @@ test("the Dec 5 BTC support sweep prices a daily recovery only after its own clo
     loadParticipation:async()=>({capture:null,derivatives:{instId:`${instId}-SWAP`,knownAt:0},liquidity:{knownAt:0}}),
   });
   assert.equal(snapshot.recoveryCandidate?.plan.entry,43_078.90);
-  assert.notEqual(snapshot.report.discretionaryPlan?.entryReaction?.kind,"participation_reclaim");
+  assert.equal(snapshot.report.discretionaryPlan?.side,"short");
+  assert.equal(globalSetupAdmission(snapshot.report).geometryEligible,false);
+  assert.ok(snapshot.recoveryCandidate);
+  const options={researchPlan:snapshot.recoveryCandidate.plan};
+  const chart=globalReportChartSvg(snapshot.report,options)!;
+  const plottedZones=Array.from(chart.matchAll(/data-trade-zone="(TP[1-3])" data-lower="([\d.]+)" data-upper="([\d.]+)"/g),match=>({
+    role:match[1],lower:Number(match[2]),upper:Number(match[3]),
+  }));
+  assert.deepEqual(plottedZones,plan.priceZones!.targets.map((zone,i)=>({role:`TP${i+1}`,...zone})));
+  assert.ok(globalChartTradeScaleValues(snapshot.report,options).includes(62_234.30));
+  assert.match(chart,/data-trade-plan="recovery-research"/);
+  assert.match(chart,/RESEARCH ONLY · NO ENTRY/);
+  assert.doesNotMatch(chart,/data-trade-plan="priced-setup"|SHORT \/ NO ENTRY/);
+  const setupSide=globalChartWaveSide(snapshot.report,options);
+  assert.equal(setupSide,"long");
+  assert.equal(globalWaveOutlook(snapshot.report,43_078.90,setupSide)?.lead?.path.direction,"up");
 });
 
 test("Terminal replays the Dec 3 selloff with one sourced plan and completed-candle VWAP",async()=>{

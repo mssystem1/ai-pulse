@@ -1,4 +1,4 @@
-import {globalTradeAnnotations,globalTradePriceBadgeYs} from "./globalTradeAnnotations.js";
+import {globalChartTradeScaleValues,globalChartWaveSide,globalTradeAnnotations,globalTradePriceBadgeYs} from "./globalTradeAnnotations.js";
 import { parseCandleTimeframe, candleCloseTime, type GlobalReport } from "@pulse/schemas";
 import { GLOBAL_PATH_COLORS, globalLabel, globalPrice, globalSetupLines, globalTimeframeLabel, globalTradePlanLines, globalRiskLines, globalNextSetupLines, globalPathTitle } from "./globalPresentation.js";
 import { globalTradePlan } from "./globalTradePlan.js";
@@ -18,9 +18,12 @@ import {globalStrategyMixLines} from "./globalStrategyMixLines.js";
 import {globalCurrentMarketLines,globalSetupEvidenceLines} from "./globalMarketNow.js";
 import {globalHorizonContextAnnotations,globalHorizonContextLines} from "./globalHorizonContext.js";
 import {globalDefaultChartLayers,globalStructuralScaleValues,globalStructuralWindow,globalMeasuredFib,globalChannelAvailability} from "./globalViewport.js";
+import {globalPriceBandText} from "./globalPriceZones.js";
+
+export {globalChartTradeScaleValues,globalChartWaveSide};
 
 export type GlobalChartLayers = { studyScale?:"setup"|"context";allSmas?: boolean; sma?:boolean; ema?:boolean; vwapBands?:boolean; range?:boolean; volumeProfile?:boolean;footprint?:boolean; waves?:boolean; regression?: boolean; fibonacci?: boolean; vwap?: boolean; pivots?: boolean; atr?: boolean; channel?: boolean; localChannel?:boolean; channelMid?:boolean; volume?:boolean; rsi?:boolean };
-export type GlobalChartOptions = { layers?: GlobalChartLayers; selectedPathId?: string | null; showScenarios?: boolean; fullHistory?: boolean; structure?: boolean; fitFibonacci?:boolean; quoteMarker?:{price:number;ts:number;kind:"current"|"snapshot"}; waveQuote?:number; showQuoteMarker?:boolean; showCloseLabel?:boolean; priceBadgeAvoidYs?:number[] };
+export type GlobalChartOptions = { layers?: GlobalChartLayers; selectedPathId?: string | null; showScenarios?: boolean; fullHistory?: boolean; structure?: boolean; fitFibonacci?:boolean; quoteMarker?:{price:number;ts:number;kind:"current"|"snapshot"}; waveQuote?:number; showQuoteMarker?:boolean; showCloseLabel?:boolean; priceBadgeAvoidYs?:number[]; researchPlan?:NonNullable<GlobalReport["discretionaryPlan"]> };
 export type GlobalChartCoordinates = { x: (ts: number) => number | null; y: (price: number) => number | null; left: number; right: number; top: number; bottom: number; historyEnd: number };
 export const escapeGlobalSvg = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));
 const line = (x1: number, y1: number, x2: number, y2: number, color: string, width = 1, dash = "") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
@@ -109,9 +112,9 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   const parallels=(report.indicators.channels??[]).filter(c=>c.scope==="broad"?options.layers?.channel!==false:pro&&options.layers?.localChannel!==false);
   const legend=parallels.length?parallels.map(c=>`${report.lang==="zh"?(c.scope==="broad"?"较宽趋势通道":"近期摆动通道"):(c.scope==="broad"?"Wider trend channel":"Recent swing channel")}${c.priceState&&c.priceState!=="inside"?` (${report.lang==="zh"?(c.priceState==="above"?"收于上轨之上":"收于下轨之下"):`close ${c.priceState} the channel`})`:""}`).join(" / ")+(options.layers?.regression?" · Regression 120 ±2σ":""):options.layers?.regression?"Regression channel · 120 bars · ±2σ":"";
   if(legend)svg+=text(left+8,top+15,legend,"#a8b4c6",10);
-  if (options.showScenarios !== false&&!report.terminalSetup?.rejection) svg += `<rect x="${historyEnd+1}" y="${top}" width="${Math.max(0,right-historyEnd)}" height="${bottom-top}" fill="#142034" fill-opacity=".36"/>`+line(historyEnd, top, historyEnd, bottom, "#536175", 1, "4 5")+text(historyEnd+15,top-9,report.decisionVersion==="decision-v5"?report.lang==="zh"?"交易计划 · Entry / SL / TP":"TRADE PLAN · ENTRY / SL / TP":report.lang==="zh"?"有条件走势 · 时间仅为示意":"CONDITIONAL MOVES · TIMING SCHEMATIC","#99abc4",9);
+  if (options.showScenarios !== false&&(options.researchPlan||!report.terminalSetup?.rejection)) svg += `<rect x="${historyEnd+1}" y="${top}" width="${Math.max(0,right-historyEnd)}" height="${bottom-top}" fill="#142034" fill-opacity=".36"/>`+line(historyEnd, top, historyEnd, bottom, "#536175", 1, "4 5")+text(historyEnd+15,top-9,options.researchPlan?(report.lang==="zh"?"反弹做多 · 研究候选":"RECOVERY LONG · RESEARCH"):report.decisionVersion==="decision-v5"?report.lang==="zh"?"交易计划 · Entry / SL / TP":"TRADE PLAN · ENTRY / SL / TP":report.lang==="zh"?"有条件走势 · 时间仅为示意":"CONDITIONAL MOVES · TIMING SCHEMATIC","#99abc4",9);
   const showWaves=options.layers?.waves!==false;
-  const outlook=showWaves&&report.terminalSetup?globalWaveOutlook(report,options.waveQuote):null;
+  const outlook=showWaves&&report.terminalSetup?globalWaveOutlook(report,options.waveQuote,globalChartWaveSide(report,options)):null;
   if (showWaves&&!report.terminalSetup&&report.waveCount.status === "unclear") svg += text(left + 8, top + (legend?36:19), globalLabel("unclear", report.lang), "#acb8cb", 12);
   if(pro&&options.layers?.range&&report.horizonContext)svg+=globalHorizonContextAnnotations(report,g);
   if(pro&&options.layers?.volumeProfile)svg+=globalOrderFlowAnnotations(report,g);
@@ -198,7 +201,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     svg+=`<g data-quote-kind="${quote.kind}" data-quote-price="${quote.price}" data-quote-ts="${quote.ts}">`+line(left,quoteY,right,quoteY,"#59c2ee",1,"2 5")+text(left+8,Math.max(top+12,quoteY-6),`${label} ${globalPrice(report,quote.price)}`,"#59c2ee",10)+"</g>";
   }
   if (options.showScenarios === false) return svg;
-  if(report.decisionVersion==="decision-v5")return svg+globalTradeAnnotations(report,g,options);
+  if(options.researchPlan||report.decisionVersion==="decision-v5")return svg+globalTradeAnnotations(report,g,options);
   const labels = report.view.levelIds.filter(id=>visibleIds.has(id)).flatMap(id => { const l = find(id), y = l ? g.y(l.price) : null; return l && visible(y) ? [{ level: l, y }] : []; }).sort((a,b)=>Number(b.level.id===plan.triggerLevelId||plan.targetIds.includes(b.level.id))-Number(a.level.id===plan.triggerLevelId||plan.targetIds.includes(a.level.id))).filter((item,i,all)=>!all.slice(0,i).some(prior=>Math.abs(prior.level.price-item.level.price)<10**-report.snapshot.pricePrecision)).sort((a, b) => a.y - b.y);
   const labelPositions=labels.map((l,i)=>Math.max(l.y,top+12+i*20));
   for(let i=1;i<labelPositions.length;i++)labelPositions[i]=Math.max(labelPositions[i],labelPositions[i-1]+20);
@@ -299,13 +302,17 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
  * capture; an in-app overview may supply a separately labeled current marker. */
 export function globalReportChartSvg(report: GlobalReport, options: GlobalChartOptions = {}): string | null {
   if (report.candles.length < 2) return null;
-  const pro = report.tier === "pro", width = 1300, priceBottom = 548, top = 132, left = 62, layers={...globalDefaultChartLayers(report),...options.layers},historyEnd = report.terminalSetup?.rejection&&!layers.waves?1080:818, right = 1110,entryTop=pro?774:595,entryImage=globalEntryStudySvg(report,1250,options.selectedPathId),flow=pro&&layers.footprint?globalOrderFlowStudy(report,1250):null,flowTop=entryTop+(entryImage?240:0),footerTop=flowTop+(flow?flow.height+15:0);
+  const research=options.researchPlan, researchTitle=report.lang==="zh"?"反弹做多 · 研究候选":"Recovery long · research candidate";
+  const pro = report.tier === "pro", width = 1300, priceBottom = 548, top = 132, left = 62, layers={...globalDefaultChartLayers(report),...options.layers},historyEnd = !research&&report.terminalSetup?.rejection&&!layers.waves?1080:818, right = 1110,entryTop=pro?774:595,entryImage=research?null:globalEntryStudySvg(report,1250,options.selectedPathId),flow=pro&&layers.footprint?globalOrderFlowStudy(report,1250):null,flowTop=entryTop+(entryImage?240:0),footerTop=flowTop+(flow?flow.height+15:0);
   const decision=globalDecision(report),primary=globalTradePlan(report);
   const legacyFooterLines=[...new Set([globalDecisionTitle(report),decision.route,...globalSetupEvidenceLines(report),...globalCurrentMarketLines(report),...(decision.direction==="BUY / SELL"?decision.scenarios.map(s=>s.line):[decision.nextCondition]),...globalNextSetupLines(report).slice(report.decisionVersion==="decision-v5"?0:1).filter(line=>!line.startsWith("First-objective")&&!line.startsWith("Reassess")),decision.changeView,
     ...(decision.rewardLine&&decision.direction!=="BUY / SELL"?[decision.rewardLine]:[]),...(decision.qualified&&decision.risk?[`${report.lang==="zh"?"风险参考":"Risk reference"}: ${decision.risk.percent.toFixed(2)}% · ${decision.risk.atr?.toFixed(2)} ATR14`]:[]),
     ...(globalCoverageLine(report)?[globalCoverageLine(report)!]:[]),...(pro?[...globalHorizonContextLines(report),...globalOrderFlowLines(report),...globalChannelLines(report)]:[])].filter(Boolean))];
   const card=globalTradeCards(report)[0];
-  const footerLines=report.discretionaryPlan&&card?[...new Set([globalDecisionTitle(report),decision.route,...globalSetupEvidenceLines(report),...globalStrategyMixLines(report).slice(0,4),...globalCurrentMarketLines(report),card.condition,card.location,...card.lines.filter(line=>/^TP\d+ (?:basis|\u4f9d\u636e):|^Least to most favorable|^\u4ece\u6700\u4e0d\u5229/.test(line)),decision.changeView,...(globalCoverageLine(report)?[globalCoverageLine(report)!]:[]),...(pro?[...globalHorizonContextLines(report),...globalOrderFlowLines(report),...globalChannelLines(report)]:[])].filter(Boolean))]:legacyFooterLines;
+  const footerLines=research?[researchTitle,
+    `Entry ${globalPriceBandText(report,research.priceZones?.entry??{lower:research.entry,upper:research.entry})} · Hard SL ${globalPrice(report,research.stop)}`,
+    research.targets.map((target,i)=>`TP${i+1} ${globalPriceBandText(report,research.priceZones?.targets[i]??{lower:target.price,upper:target.price})}`).join(" · ")
+  ]:report.discretionaryPlan&&card?[...new Set([globalDecisionTitle(report),decision.route,...globalSetupEvidenceLines(report),...globalStrategyMixLines(report).slice(0,4),...globalCurrentMarketLines(report),card.condition,card.location,...card.lines.filter(line=>/^TP\d+ (?:basis|\u4f9d\u636e):|^Least to most favorable|^\u4ece\u6700\u4e0d\u5229/.test(line)),decision.changeView,...(globalCoverageLine(report)?[globalCoverageLine(report)!]:[]),...(pro?[...globalHorizonContextLines(report),...globalOrderFlowLines(report),...globalChannelLines(report)]:[])].filter(Boolean))]:legacyFooterLines;
   const closed=report.snapshot.lastCandleTs===null?null:candleCloseTime(report.snapshot.lastCandleTs,report.snapshot.timeframe);
   footerLines.splice(2,0,(report.lang==="zh"?"\u5feb\u7167 ":"Snapshot ")+new Date(report.snapshot.observedAt).toISOString().slice(0,19).replace("T"," ")+" UTC",`${report.lang==="zh"?"主周期收盘":"Primary close"} · ${globalFrameReference(report.snapshot.timeframe)} · ${globalPrice(report,report.snapshot.price)} ${report.snapshot.priceCurrency}${closed===null?"":" · "+new Date(closed).toISOString().slice(0,19).replace("T"," ")+" UTC"}`);
   const wrapped=footerLines.flatMap((value,index)=>{const max=report.lang==="zh"?(index?90:65):(index?170:125),rows:string[]=[];let rest=value;while(rest.length>max){const space=report.lang==="en"?rest.lastIndexOf(" ",max):-1,at=space>max/2?space:max;rows.push(rest.slice(0,at));rest=rest.slice(at).trimStart();}if(rest)rows.push(rest);return rows;});
@@ -315,15 +322,16 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
   const refs = globalSetupMap(report).view.levelIds.flatMap(id => { const p = report.levels.find(l => l.id === id)?.price; return p === undefined ? [] : [p]; });
   const plan=globalTradePlan(report),visiblePoints=(points:Array<{ts:number;value:number}>)=>points.filter(p=>p.ts>=start&&p.ts<=end);
   const shownQuote=options.showQuoteMarker===false?null:options.quoteMarker??report.currentMarket?.quote;
-  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers,end),...globalTradeCards(report).flatMap(c=>[...(c.plan.referenceEntry??[]),...(c.plan.referenceStop===null?[]:[c.plan.referenceStop]),...c.targets.map(t=>t.price),...(report.discretionaryPlan?.priceZones?.targets.flatMap(z=>[z.lower,z.upper])??[])]), ...((decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...((decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
+  const tradeValues=research||report.decisionVersion==="decision-v5"?globalChartTradeScaleValues(report,options):[];
+  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers,end),...tradeValues, ...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
   const low = Math.min(...values), high = Math.max(...values), margin = Math.max(high - low, high * .01) * .1, min = Math.max(0, low - margin), max = high + margin;
   const y = (p: number) => top + (max - p) / (max - min) * (priceBottom - top), x = (ts: number) => left + (ts - start) / Math.max(1, end - start) * (historyEnd - left);
   const g = { x, y, left, right, top, bottom: priceBottom, historyEnd };
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" rx="16" fill="#0f1826"/><g font-family="Inter, Noto Sans SC, Arial, sans-serif">`;
   svg += text(25, 31, `PULSE · GLOBAL ${report.tier.toUpperCase()} · ${report.snapshot.instId} · ${globalFrameReference(report.snapshot.timeframe)}`, "#55dfb5", 20);
   svg += text(left, 57, `${globalTimeframeLabel(report.snapshot.timeframe, report.lang)} · ${candles.length} / ${report.candles.length} ${report.lang === "zh" ? "根完整 K 线（显示 / 保存）" : "COMPLETED CANDLES (shown / saved)"}${report.strategy?` · ${report.strategy.holding}`:""}`, "#b9c6d8", 12);
-  svg += text(left,85,`${decision.marketView} · ${globalDecisionTitle(report)}`,"#cce8f2",14);
-  const priceBadgeYs=report.decisionVersion==="decision-v5"?globalTradePriceBadgeYs(globalSetupMap(report),g,options):[];
+  svg += text(left,85,research?researchTitle:`${decision.marketView} · ${globalDecisionTitle(report)}`,"#cce8f2",14);
+  const priceBadgeYs=research||report.decisionVersion==="decision-v5"?globalTradePriceBadgeYs(globalSetupMap(report),g,options):[];
   for (let i = 0; i < 6; i += 1) { const value = min + (max - min) * i / 5, py = y(value);
     svg += line(left, py, right, py, "#28374a", .8, "2 5");
     if(refs.every(price=>Math.abs(y(price)-py)>22)&&priceBadgeYs.every(badgeY=>Math.abs(badgeY-py)>22))svg+=`<g data-price-axis-tick-y="${py}">`+text(width-18,py+4,globalPrice(report,value),"#8398b3",10,"end")+"</g>";
@@ -348,7 +356,7 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
   report.indicators.sma.forEach((s, i) => { if (periods.includes(s.period)) drawSeries(s.points, smaColors[i]); });
   if (pro && layers.regression && report.indicators.regression) for (const series of [report.indicators.regression.upper, report.indicators.regression.mid, report.indicators.regression.lower]) drawSeries(series, "#31b8da", "4 3");
   for(const study of globalSetupStudySeries(report,layers)){svg+=`<g data-setup-study="${escapeGlobalSvg(study.name)}">`;drawSeries(study.points,study.color,study.dash?"4 4":"");svg+="</g>";}
-  svg += globalChartAnnotations(report, g, { ...options, layers,showScenarios:report.terminalSetup?.rejection?false:options.showScenarios });
+  svg += globalChartAnnotations(report, g, { ...options, layers,showScenarios:!research&&report.terminalSetup?.rejection?false:options.showScenarios });
   const unit = parseCandleTimeframe(report.snapshot.timeframe)?.unit;
   const axisDate = (ts: number) => ["day", "week", "month"].includes(unit ?? "") ? new Date(ts).toISOString().slice(0, 10) + " UTC" : new Date(ts).toISOString().slice(5, 16).replace("T", " ") + " UTC";
   svg += text(right, priceBottom + 25, new Date(report.snapshot.observedAt).toISOString().slice(11,19)+" (UTC)", "#a5b7cd", 10, "end");
@@ -365,7 +373,7 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
     svg += `<rect x="${cx}" y="${panelTop - 14}" width="${cw}" height="147" rx="8" fill="#152033" stroke="#334258"/>` + text(cx + 13, panelTop + 5, `${globalLabel("context", report.lang)} · ${globalTimeframeLabel(c.timeframe ?? "—", report.lang)}`, "#a0b4ce", 11);
     if (c.candles.length>=2) { const data = c.candles.slice(-36), csma = c.sma55.filter(p => p.ts >= data[0].ts), clow = Math.min(...data.map(c => c.low), ...csma.map(p => p.value)), chigh = Math.max(...data.map(c => c.high), ...csma.map(p => p.value)), cy = (price:number) => panelTop + 17 + (chigh - price) / Math.max(1e-10, chigh - clow) * 77, cxx = (ts:number) => cx + 18 + (ts - data[0].ts) / Math.max(1, data.at(-1)!.ts - data[0].ts) * 303;
       for (const bar of data) {const color=bar.close>=bar.open?"#35d0aa":"#ef6b85";svg += line(cxx(bar.ts), cy(bar.low), cxx(bar.ts), cy(bar.high), color, 1)+`<rect x="${cxx(bar.ts)-2.5}" y="${Math.min(cy(bar.open),cy(bar.close))}" width="5" height="${Math.max(1,Math.abs(cy(bar.open)-cy(bar.close)))}" fill="${color}"/>`;}
-      const agreement = decision.contextRelation;
+      const agreement = research?globalContextLine(report,research.side):decision.contextRelation;
       if(csma.length)svg+=`<polyline points="${csma.map(p => `${cxx(p.ts)},${cy(p.value)}`).join(" ")}" fill="none" stroke="#b58aff" stroke-width="1.2"/>`;
       svg+=text(cx+12,panelBottom+9,csma.length?`${agreement} · SMA55 ${globalPrice(report,csma.at(-1)?.value)}`:`${c.candles.length} ${report.lang==="zh"?"根完整 K 线":"completed candles"}`,"#bda8df",10);
     } else svg += text(cx + 16, panelTop + 67, globalLabel("unavailable", report.lang), "#a0b4ce", 13);

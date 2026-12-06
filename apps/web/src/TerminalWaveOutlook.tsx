@@ -1,8 +1,8 @@
 import {useMemo} from "react";
 import {globalFrameReference,globalPrice,globalWaveOutlook,type GlobalReport} from "@pulse/domain";
 
-export function TerminalWaveOutlook({report,quote,onFit}:{report:GlobalReport;quote?:number;onFit:()=>void}){
-  const outlook=useMemo(()=>globalWaveOutlook(report,quote),[report,quote]);
+export function TerminalWaveOutlook({report,quote,setupSide,onFit}:{report:GlobalReport;quote?:number;setupSide?:"long"|"short";onFit:()=>void}){
+  const outlook=useMemo(()=>globalWaveOutlook(report,quote,setupSide),[report,quote,setupSide]);
   if(!outlook)return null;
   const tr=(en:string,zh:string)=>report.lang==="zh"?zh:en;
   const frame=globalFrameReference(report.snapshot.timeframe);
