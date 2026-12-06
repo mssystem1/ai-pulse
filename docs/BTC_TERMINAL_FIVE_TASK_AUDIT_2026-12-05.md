@@ -56,3 +56,17 @@ The planner applies XO's level-and-retest method after a selloff. Completed cand
 | 1W around 00:13 | The 61,273.90 short was about 2.56 ATR above the quote and its first target at 60,000 was already behind price. A new weekly long would need weekly recovery evidence and sourced targets along the way. The separate earlier weekly short with observed exits retains its original record. |
 
 The chart uses confirmed patterns over the actual candles and keeps the forward price levels in the wave panel. The optional Grok setup review can select an eligible sourced plan or stand aside. The historical replay and simulated-provider tests used no live Grok calls or wallet payments.
+
+## Production verification on December 6
+
+Railway and Vercel both deployed `81fb49d`. Verification used the active Terminal pass on the approved Base test wallet.
+
+| Task | Evidence |
+| --- | --- |
+| 1. XO and TraderSZ methods | The causal replay used the completed reclaim of 41,540.70 and the prior 40,787.10 wick to price the 1H recovery attempt. Later lower prices did not move the fixed stop. |
+| 2. Wave patterns | Live Chrome opened 15m, 1H, 4H, 1D and 1W. The daily converging range and the available reclaim patterns drew over their observed candles. Every checked chart showed one direction and zero forecast arrows. |
+| 3. TP zones | The live BTC/USDC 1H plan had three actionable target zones. The chart showed 44,102.70–44,542.40, 42,493.10–42,846.30 and 41,425.43–41,618.80. The last zone kept 41,618.80 as its first-contact price. Saved weekly target prices remained intact. |
+| 4. Outcomes and Grok | The saved weekly short reached all three target zones on the observed price path. The 4H replay reached TP1 after an entry touch. The replayed daily short and 1H recovery long saw no entry touch. At about 14:25, one live Grok 4.7 vote changed the actionable BTC/USDC 1H short to **No qualified setup**. The following read-only refresh preserved the same decision and showed no actionable plan. |
+| 5. Recovery before a fresh short | The screenshot replay qualified the earlier 1H recovery long but recorded it as unfilled because price reached its first objective before returning to entry. Later screenshots lacked a qualifying same-timeframe recovery entry. The old 61,273.90 weekly short remained in review because its first target was behind price. |
+
+The focused and regression suites passed 254 checks. Verification used one live Grok request and made zero wallet payments or trades.
