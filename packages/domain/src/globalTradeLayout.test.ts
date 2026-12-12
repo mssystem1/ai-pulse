@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {globalDesignFixture} from "./globalReport.fixtures.js";
 import {globalTradeAnnotations} from "./globalTradeAnnotations.js";
-import {globalReportChartSvg,type GlobalChartCoordinates} from "./globalChart.js";
+import {globalChartAnnotations,globalReportChartSvg,type GlobalChartCoordinates} from "./globalChart.js";
+import {globalStructuralWindow,terminalFibonacciRange} from "./globalViewport.js";
 import {themeGlobalChartSvg} from "./globalChartAppearance.js";
 
 /** Synthetic display geometry only, not historical evidence or a strategy. */
@@ -18,6 +19,33 @@ function fixture(){
 const attributes=(tag:string)=>Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]));
 const rects=(svg:string)=>[...svg.matchAll(/<rect\b[^>]*>/g)].map(m=>attributes(m[0]));
 const geometry:GlobalChartCoordinates={left:62,right:1110,historyEnd:818,top:132,bottom:548,x:()=>100,y:price=>600-price*3};
+
+test("Terminal Fibonacci anchors to primary history and renders extensions across the entire chart",()=>{
+  const report=fixture();
+  report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Fixture"};
+  report.snapshot.timeframe="1Wutc";
+  report.candles=report.candles.map((c,index)=>({...c,low:index===5?40:65,high:index===60?140:100}));
+  const range=terminalFibonacciRange(report)!;
+  assert.equal(range.a.ts,report.candles[5].ts);
+  assert.equal(range.b.ts,report.candles[60].ts);
+  assert.equal(range.levels.find(l=>l.kind==="retracement"&&l.ratio===.5)?.price,90);
+  assert.equal(range.levels.find(l=>l.kind==="extension"&&l.ratio===1.618)?.price,201.8);
+  assert.ok(Math.abs(range.levels.find(l=>l.kind==="extension"&&l.ratio===4.236)!.price-463.6)<1e-8);
+  assert.ok(range.levels.every(l=>l.price>0));
+  assert.equal(globalStructuralWindow(report,true),report.candles.length);
+  const complete=globalReportChartSvg(report,{layers:{fibonacci:true},fitFibonacci:true})!;
+  assert.match(complete,/data-fib-kind="extension" data-fib-ratio="4.236"/);
+  const before=JSON.stringify(report);
+  const line=globalChartAnnotations(report,{...geometry,plotRight:1200,y:price=>500-price*.75},{layers:{fibonacci:true}});
+  assert.match(line,/data-fib-kind="extension" data-fib-ratio="1.618"[^>]*>.*?<line x1="62"[^>]*x2="1200"[^>]*stroke-dasharray="5 4"/);
+  assert.doesNotMatch(globalChartAnnotations(report,geometry,{layers:{fibonacci:false}}),/data-fib-kind=/);
+  assert.equal(JSON.stringify(report),before);
+  report.candles=report.candles.map((c,index)=>({...c,low:index===60?40:65,high:index===5?140:100}));
+  const falling=terminalFibonacciRange(report)!;
+  assert.equal(falling.a.price,140);
+  assert.equal(falling.b.price,40);
+  assert.equal(falling.levels.find(l=>l.kind==="external"&&l.ratio===1.618)?.price,201.8);
+});
 
 test("floating price ledger clears full target bands and role labels in both themes",()=>{
   const report=fixture(),before=JSON.stringify(report);

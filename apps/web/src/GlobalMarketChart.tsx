@@ -16,7 +16,7 @@ import {TerminalExecutionStudies} from "./TerminalExecutionStudies";
 import {TerminalIndicatorPreview} from "./TerminalIndicatorPreview";
 import {GlobalChartClock} from "./GlobalChartClock";
 import {globalVisibleTimeCandleExtrema,globalLogicalSetupWindow,resolveGlobalChartQuote,type GlobalChartCurrentQuote,type GlobalChartQuote} from "./globalChartQuote";
-import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,globalDefaultChartLayers,globalStructureChartLayers,globalSetupStudySeries,globalSetupStudyReadings,globalStructuralScaleValues,globalStructuralWindow,globalChannelAvailability,globalFibonacciDescription,globalFrameReference,globalVwapContextLine,globalWaveOutlook} from "@pulse/domain";
+import {globalDecision,globalContextLine,globalChannelLines,globalEntryStudySvg,globalDefaultChartLayers,globalStructureChartLayers,globalSetupStudySeries,globalSetupStudyReadings,globalStructuralScaleValues,globalStructuralWindow,globalChannelAvailability,globalFibonacciDescription,globalFrameReference,globalVwapContextLine,globalWaveOutlook,terminalFibonacciRange} from "@pulse/domain";
 
 const terminalPriceForIndicator=(value:number)=>value.toLocaleString(undefined,{maximumFractionDigits:4});
 const stamp = (ts: number) => Math.floor(ts / 1000) as UTCTimestamp;
@@ -123,7 +123,8 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
   useEffect(()=>{if(terminalIndicators.length)setInspect(true);else setMicroMode(false);},[indicatorIdentity,terminalIndicators.length]);
   const selection=useRef(selectedPathId);selection.current=selectedPathId;
   const waveSide=useMemo(()=>terminal?globalChartWaveSide(report,{researchPlan,selectedPathId}):undefined,[terminal,report,researchPlan,selectedPathId]);
-  const fibAnchors = globalFibonacciAnchors(report);
+  const fibRange = useMemo(()=>terminalFibonacciRange(report),[report]);
+  const fibAnchors = fibRange??globalFibonacciAnchors(report);
   const overview=useMemo(()=>{const svg=globalReportChartSvg(report,{layers,selectedPathId,researchPlan,structure:chartView==="structure",fullHistory:chartView==="history",fitFibonacci:chartView==="fibonacci",quoteMarker:quote??undefined,waveQuote}),height=pro?709:530;return themeGlobalChartSvg(svg?.replace(/height="\d+" viewBox="0 0 1300 \d+"/,`height="${height}" viewBox="0 65 1300 ${height}"`)??"",appearance);},[report,layers,selectedPathId,researchPlan,pro,chartView,appearance,quote?.price,quote?.ts,quote?.kind,waveQuote]);
   useEffect(() => {
     const {report,researchPlan}=chartEvidence;
@@ -257,16 +258,25 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
       scale.setVisibleLogicalRange(globalLogicalSetupWindow(from,to,scale.width(),full,Boolean(researchPlan)||!report.terminalSetup?.rejection||Boolean(layerState.current.waves)));
       return true;
     };
-    const resetView=()=>showWindow(globalSetupWindow(report),false,true);
+    let fittedFib=false;
+    const resetView=()=>{fittedFib=false;return showWindow(globalSetupWindow(report),false,true);};
     let waveVisible=Boolean(layerState.current.waves);
     updateLayers.current=value=>{
       visibility.forEach(update=>update(value));
+      if(fittedFib&&!value.fibonacci){chart.priceScale("right").applyOptions({autoScale:true});fittedFib=false;}
       if(report.terminalSetup?.rejection&&defaultWindow&&waveVisible!==Boolean(value.waves))resetView();
       waveVisible=Boolean(value.waves);
     };
     reset.current = ()=>{if(viewport.current?.key===viewportKey)viewport.current.defaultWindow=true;resetView();};
-    history.current=()=>showWindow(data.length,true);
-    fitFib.current=()=>showWindow(globalStructuralWindow(report,true));
+    history.current=()=>{fittedFib=false;return showWindow(data.length,true);};
+    fitFib.current=()=>{
+      if(!showWindow(globalStructuralWindow(report,true),Boolean(fibRange))||!fibRange)return;
+      const prices=fibRange.levels.map(level=>level.price);
+      if(quoteState.current)prices.push(quoteState.current.price);
+      const min=Math.min(...prices),max=Math.max(...prices),margin=(max-min)*.08;
+      chart.priceScale("right").setVisibleRange({from:Math.max(0,min-margin),to:max+margin});
+      fittedFib=true;
+    };
     fitWave.current=()=>{
       const wave=globalWaveOutlook(report,waveQuoteState.current,waveSide);
       const pattern=wave?.pattern;
@@ -345,7 +355,7 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
         // into older history. Keep the native candles usable at every zoom.
         const canShowMap=(researchPlan||!report.terminalSetup?.rejection)&&historyEnd!==null&&historyEnd>=8&&historyEnd+70<right;
         const quoteY=quoteState.current?candles.priceToCoordinate(quoteState.current.price):null;
-        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,researchPlan,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,waveQuote:waveQuoteState.current,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
+        setOverlay({width,height,svg:themeGlobalChartSvg(globalChartAnnotations(report,{x:ts=>chart.timeScale().timeToCoordinate(stamp(ts)),y:price=>candles.priceToCoordinate(price),left:8,right:canShowMap?right:plotWidth-8,plotRight:plotWidth-8,top:24,bottom:height-12,historyEnd:canShowMap?historyEnd!:Math.max(8,Math.min(plotWidth-8,historyEnd??plotWidth-8))},{layers:layerState.current,selectedPathId:selection.current,researchPlan,showScenarios:canShowMap,showQuoteMarker:false,showCloseLabel:false,waveQuote:waveQuoteState.current,priceBadgeAvoidYs:quoteY===null?[]:[quoteY]}),appearance)});
       }
       frame = requestAnimationFrame(render);
     }; frame = requestAnimationFrame(render);
@@ -387,7 +397,7 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
       <dt>{report.lang==="zh"?"全部历史":"Full history"}</dt><dd>{report.lang==="zh"?"显示报告保存的全部 K 线并自动调整价格比例。在手机上同时打开 K 线检查视图。":"Fit every candle saved in this report and its automatic price scale. On phones this also opens candle inspection."}</dd>
     </dl></details>
     {!terminal&&pro&&!report.indicators.channels?.length&&<p className="global-meta">{globalChannelAvailability(report,"broad").reason}</p>}
-    {pro&&layers.fibonacci&&fibAnchors&&<div className="global-fib-readings">{globalFibonacciDescription(report).map(line=><p key={line}>{line}</p>)}<button onClick={()=>{setChartView("fibonacci");fitFib.current();}}>{report.lang==="zh"?"查看斐波那契锚点":"Show measured swing"}</button></div>}
+    {pro&&layers.fibonacci&&fibAnchors&&<div className="global-fib-readings">{globalFibonacciDescription(report).map(line=><p key={line}>{line}</p>)}<button onClick={()=>{setChartView("fibonacci");fitFib.current();}}>{fibRange?(report.lang==="zh"?"适配全部斐波那契价位":"Fit Fibonacci range"):(report.lang==="zh"?"查看斐波那契锚点":"Show measured swing")}</button></div>}
     <div className="global-candle-inspector" data-candle-live={Boolean(candleDetail?.live)} aria-label="Selected candle details">
       <div><strong>{candleDetail?.live?"● LIVE · forming candle":"Selected completed candle"}</strong><time>{candleDetail?new Date(candleDetail.ts).toISOString().slice(0,16).replace("T"," ")+" UTC":"Hover or tap a candle"}</time></div>
       {candleDetail&&<dl>{(["open","high","low","close","volume"] as const).map(key=><div key={key}><dt>{key==="volume"?"Volume":key[0].toUpperCase()+key.slice(1)}</dt><dd>{key==="volume"?candleDetail[key].toLocaleString(undefined,{maximumFractionDigits:4})+" "+report.snapshot.instId.split("-")[0]:globalPrice(report,candleDetail[key])}</dd></div>)}<div><dt>Change</dt><dd>{((candleDetail.close/candleDetail.open-1)*100).toFixed(2)}%</dd></div></dl>}

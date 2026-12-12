@@ -17,30 +17,20 @@ import {globalTradeCards} from "./globalTradeDisplay.js";
 import {globalStrategyMixLines} from "./globalStrategyMixLines.js";
 import {globalCurrentMarketLines,globalSetupEvidenceLines} from "./globalMarketNow.js";
 import {globalHorizonContextAnnotations,globalHorizonContextLines} from "./globalHorizonContext.js";
-import {globalDefaultChartLayers,globalStructuralScaleValues,globalStructuralWindow,globalMeasuredFib,globalChannelAvailability} from "./globalViewport.js";
+import {globalDefaultChartLayers,globalStructuralScaleValues,globalStructuralWindow,globalMeasuredFib,globalChannelAvailability,terminalFibonacciRange} from "./globalViewport.js";
 import {globalPriceBandText} from "./globalPriceZones.js";
 
 export {globalChartTradeScaleValues,globalChartWaveSide};
 
 export type GlobalChartLayers = { studyScale?:"setup"|"context";allSmas?: boolean; sma?:boolean; ema?:boolean; vwapBands?:boolean; range?:boolean; volumeProfile?:boolean;footprint?:boolean; waves?:boolean; regression?: boolean; fibonacci?: boolean; vwap?: boolean; pivots?: boolean; atr?: boolean; channel?: boolean; localChannel?:boolean; channelMid?:boolean; volume?:boolean; rsi?:boolean };
 export type GlobalChartOptions = { layers?: GlobalChartLayers; selectedPathId?: string | null; showScenarios?: boolean; fullHistory?: boolean; structure?: boolean; fitFibonacci?:boolean; quoteMarker?:{price:number;ts:number;kind:"current"|"snapshot"}; waveQuote?:number; showQuoteMarker?:boolean; showCloseLabel?:boolean; priceBadgeAvoidYs?:number[]; researchPlan?:NonNullable<GlobalReport["discretionaryPlan"]> };
-export type GlobalChartCoordinates = { x: (ts: number) => number | null; y: (price: number) => number | null; left: number; right: number; top: number; bottom: number; historyEnd: number };
+export type GlobalChartCoordinates = { x: (ts: number) => number | null; y: (price: number) => number | null; left: number; right: number; top: number; bottom: number; historyEnd: number; plotRight?: number };
 export const escapeGlobalSvg = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]!));
 const line = (x1: number, y1: number, x2: number, y2: number, color: string, width = 1, dash = "") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
 const text = (x: number, y: number, value: unknown, color = "#b9c6d8", size = 12, anchor = "start") => `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}">${escapeGlobalSvg(value)}</text>`;
 const point = (g: GlobalChartCoordinates, ts: number, price: number) => { const x = g.x(ts), y = g.y(price); return x === null || y === null ? null : { x, y }; };
 
-export function globalFibonacciAnchors(report: GlobalReport) {
-  const saved = report.indicators.fibonacci;
-  if (!saved.length) return null;
-  const ids = saved[0].anchorIds, anchors = [...report.indicators.pivots, ...report.waveCount.anchors];
-  const a = anchors.find(anchor => anchor.id === ids[0]), b = anchors.find(anchor => anchor.id === ids[1]);
-  if (!a || !b || a.confirmedAt === null || b.confirmedAt === null || a.ts >= b.ts || a.price === b.price) return null;
-  // Preserve the exact measured swing in older saved retracements, too.
-  const tolerance = Math.max(10 ** -report.snapshot.pricePrecision, Math.abs(b.price) * 1e-8);
-  if (saved.some(level => level.anchorIds[0] !== a.id || level.anchorIds[1] !== b.id || Math.abs(level.price - (b.price - (b.price - a.price) * level.ratio)) > tolerance)) return null;
-  return { a, b };
-}
+export const globalFibonacciAnchors = globalMeasuredFib;
 // A steep projected swing channel can leave the price viewport. Clip its
 // segment geometrically so it cannot cross the time axis, RSI or setup panel.
 function channelSegment(g: GlobalChartCoordinates, a: { x: number; y: number }, b: { x: number; y: number }) {
@@ -151,7 +141,27 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
     const segment = channelSegment(g, a, { x: historyEnd, y: endY });
     if (segment) svg += `<g data-channel="swing">${line(segment.x1, segment.y1, segment.x2, segment.y2, "#d89b57", 1.4)}</g>`;
   }
-  if (pro && options.layers?.fibonacci && report.indicators.fibonacci.length) {
+  const fibRange=pro&&options.layers?.fibonacci?terminalFibonacciRange(report):null;
+  if(fibRange){
+    const {a,b,levels:rangeLevels}=fibRange,edge=g.plotRight??right,rows:number[]=[];
+    const zh=report.lang==="zh";
+    svg+=`<g data-fibonacci="primary-candle-range" data-anchor-a="${a.ts}" data-anchor-b="${b.ts}">`;
+    for(const {ratio,price,kind} of rangeLevels){
+      const y=g.y(price);
+      if(!visible(y))continue;
+      const pullback=kind==="retracement",anchor=pullback&&(ratio===0||ratio===1);
+      const color=pullback?(ratio===.618?"#91cbae":"#86a7c5"):"#b6a0dc";
+      const label=pullback?`Fib ${ratio}${anchor?ratio===0?" B":" A":""}`:kind==="extension"?(zh?`延伸 ${ratio}×`:`Fib ext. ${ratio}×`):(zh?`外部 ${ratio}×`:`Fib outer ${ratio}×`);
+      const reading=`${label} · ${globalPrice(report,price)}`;
+      svg+=`<g data-fib-kind="${kind}" data-fib-ratio="${ratio}" data-fib-price="${price}"><title>${escapeGlobalSvg(reading)}</title>${line(left,y,edge,y,color,anchor?1.2:.8,pullback?"":"5 4")}`;
+      if(y>top+15&&rows.every(row=>Math.abs(row-y)>=17)){
+        rows.push(y);
+        svg+=`<rect x="${left+3}" y="${y-16}" width="${Math.max(0,Math.min(edge-left-3,reading.length*5.8+6))}" height="15" rx="2" fill="#0f1826" fill-opacity=".88"/>`+text(left+6,y-4,reading,color,10);
+      }
+      svg+="</g>";
+    }
+    svg+="</g>";
+  } else if (pro && options.layers?.fibonacci && report.indicators.fibonacci.length) {
     const measured = globalFibonacciAnchors(report);
     if (measured) {
       const { a, b } = measured;
@@ -323,7 +333,8 @@ export function globalReportChartSvg(report: GlobalReport, options: GlobalChartO
   const plan=globalTradePlan(report),visiblePoints=(points:Array<{ts:number;value:number}>)=>points.filter(p=>p.ts>=start&&p.ts<=end);
   const shownQuote=options.showQuoteMarker===false?null:options.quoteMarker??report.currentMarket?.quote;
   const tradeValues=research||report.decisionVersion==="decision-v5"?globalChartTradeScaleValues(report,options):[];
-  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers,end),...tradeValues, ...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
+  const fitLevels=options.fitFibonacci&&layers.fibonacci?terminalFibonacciRange(report)?.levels.map(level=>level.price)??[]:[];
+  const values = [...candles.flatMap(c => [c.low, c.high]), ...(shownQuote&&Number.isFinite(shownQuote.price)&&shownQuote.price>0?[shownQuote.price]:[]), ...refs,...globalStructuralScaleValues(report,start,layers,end),...fitLevels,...tradeValues, ...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")?plan.referenceEntry??[]:[]),...(!research&&(decision.planningValid||report.decisionVersion==="decision-v5")&&plan.referenceStop!==null?[plan.referenceStop]:[])];
   const low = Math.min(...values), high = Math.max(...values), margin = Math.max(high - low, high * .01) * .1, min = Math.max(0, low - margin), max = high + margin;
   const y = (p: number) => top + (max - p) / (max - min) * (priceBottom - top), x = (ts: number) => left + (ts - start) / Math.max(1, end - start) * (historyEnd - left);
   const g = { x, y, left, right, top, bottom: priceBottom, historyEnd };
