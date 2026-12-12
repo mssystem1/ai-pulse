@@ -77,8 +77,8 @@ it("waives report and Terminal charges only for the signed test wallet in mode 0
   for(const mode of ["0","1"] as const){
     const cfg={...config,routes,NODE_ENV:"test" as const,QUEUE_PROVIDER:"memory" as const,STORAGE_PROVIDER:"memory" as const,
       TEST_WALLET_ADDRESS:owner,TEST_WALLET_ADDRESS_X402:mode,hasXaiKey:false,XAI_API_KEY:"",X402_MOCK:true,paymentMode:"mock" as const,
-      ARC_AI_MODE:"fixture" as const,FEATURE_ARC_MAINNET:true,FEATURE_ARC_PAYMENTS:true,CIRCLE_GATEWAY_ENABLED:true,FEATURE_PREDICTION_ANALYSIS:true,FEATURE_TRADING_TERMINAL:true,
-      enabledNetworks:["xlayer","arc"] as const};
+      ARC_AI_MODE:"fixture" as const,FEATURE_ARC_MAINNET:true,FEATURE_ARC_PAYMENTS:true,CIRCLE_GATEWAY_ENABLED:true,FEATURE_PREDICTION_ANALYSIS:true,FEATURE_TRADING_TERMINAL:true,FEATURE_BASE_PAYMENTS:true,
+      enabledNetworks:["xlayer","arc","base"] as const};
     const jobs=new MemoryJobStore();
     const app=createApp(cfg,{polymarket:fakePolymarket,spotContext:fakeSpotContext,spotInstrumentExists:async()=>true,persistence:{jobs,reports:new MemoryReportStore()}});
     const server=await new Promise<Server>(resolve=>{const value=app.listen(0,"127.0.0.1",()=>resolve(value));});
@@ -108,6 +108,26 @@ it("waives report and Terminal charges only for the signed test wallet in mode 0
         assert.equal(saved?.receipt?.complimentary,true);
         assert.equal(saved?.receipt?.amountAtomic,"0");
         assert.equal((await (await post(route,report,headers)).json()).job.id,result.job.id);
+        const riskPath = "/base/v1/token/scan";
+        const tokenAddress = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+        const riskHeaders = {...headers, Prefer:"respond-async"};
+        const risk = await post(riskPath,{address:tokenAddress,lang:"en"},riskHeaders);
+        assert.equal(risk.status,202);
+        assert.equal(risk.headers.get("preference-applied"),"respond-async");
+        assert.equal(risk.headers.get("payment-response"),null);
+        const riskJob = await risk.json();
+        let completed: Awaited<ReturnType<typeof jobs.get>> = null;
+        for(let attempt=0;attempt<50;attempt++){
+          completed=await jobs.get(riskJob.job.id);
+          if(completed?.stage==="completed"||completed?.stage==="failed_terminal")break;
+          await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        assert.equal(completed?.stage,"completed",JSON.stringify(completed?.events));
+        assert.equal(completed.receipt?.complimentary,true);
+        assert.equal(completed.receipt?.amountAtomic,"0");
+        const delivered = await fetch(origin+`/v1/jobs/${riskJob.job.id}/report`,{headers:{"PULSE-RECOVERY-TOKEN":riskJob.recoveryToken}});
+        assert.equal(delivered.status,200);
+        assert.equal((await delivered.json()).report.address,tokenAddress);
       }
       const auth=await (await post("/v1/terminal/auth/challenge",{wallet:owner})).json();
       const workspace=await (await post("/v1/terminal/auth/verify",{challengeId:auth.challengeId,signature:await tester.signMessage({message:auth.message})})).json();

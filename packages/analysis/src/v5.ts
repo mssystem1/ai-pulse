@@ -1,4 +1,4 @@
-import type { AnalysisReasoningEffort, GrokConfig } from "./grok.js";
+import { grokRequestSignal, type AnalysisReasoningEffort, type GrokConfig } from "./grok.js";
 import type { SpotMarketContext } from "@pulse/market";
 import type { PreparedPredictionContext } from "./predictionContext.js";
 import type { FusionFeatures } from "./predictionFeatures.js";
@@ -182,6 +182,7 @@ export async function runPreparedV5Analysis(
   const response = await (cfg.fetchImpl ?? fetch)(`${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+    signal: grokRequestSignal(cfg, input.tier === "premium" ? 120_000 : 90_000),
     body: JSON.stringify({
       model: cfg.model,
       temperature: 0.2,

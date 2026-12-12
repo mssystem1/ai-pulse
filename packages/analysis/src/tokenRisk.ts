@@ -1,13 +1,9 @@
 import { z } from "zod";
+import { grokRequestSignal, type GrokConfig } from "./grok.js";
 
 export type TokenRiskLanguage = "en" | "zh";
 
-export type TokenRiskAiConfig = {
-  apiKey: string;
-  baseUrl: string;
-  model: string;
-  fetchImpl?: typeof fetch;
-};
+export type TokenRiskAiConfig = GrokConfig;
 
 const ComponentSchema = z.object({
   key: z.enum(["contract", "market", "holders", "project", "promotion"]),
@@ -128,6 +124,7 @@ export async function runGrokTokenRiskAnalysis(
     "Separate facts from inference. Cite source names inside evidence strings. Keep recommendations non-custodial and non-financial-advice.",
     lang === "zh" ? "Write every user-facing field in Simplified Chinese." : "Write every user-facing field in English.",
   ].join("\n");
+  const signal = grokRequestSignal(cfg, 60_000);
   const response = await (cfg.fetchImpl ?? fetch)(`${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
@@ -142,9 +139,9 @@ export async function runGrokTokenRiskAnalysis(
         { role: "user", content: `Analyze this bounded source packet:\n${JSON.stringify(input.evidence)}` },
       ],
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal,
   });
-  const body = await response.json().catch(() => ({})) as {
+  const body = await response.json().catch(() => { signal.throwIfAborted(); return {}; }) as {
     error?: { message?: string };
     choices?: Array<{ message?: { content?: string } }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };

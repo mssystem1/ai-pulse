@@ -1409,7 +1409,9 @@ export function createApp(cfg: AppConfig, dependencies: {
     await arcBudget.reserve({ wallet, ip: req.ip || req.socket.remoteAddress || "unknown", estimatedCostMicrousd });
   };
 
-  const buildSpotReport = async (req: express.Request, body: z.infer<typeof AnalysisBodySchema>, tier: "base" | "premium", canonical: boolean, onContextReady?: () => Promise<void>, onEnriching?: () => Promise<void>, signal?: AbortSignal, onGenerating?:()=>Promise<void>) => {
+  type ReportGeneration = <T>(operation: (previousError?: unknown) => Promise<T>) => Promise<T>;
+  const generateOnce: ReportGeneration = operation => operation();
+  const buildSpotReport = async (req: express.Request, body: z.infer<typeof AnalysisBodySchema>, tier: "base" | "premium", canonical: boolean, onContextReady?: () => Promise<void>, onEnriching?: () => Promise<void>, signal?: AbortSignal, onGenerating?:()=>Promise<void>, generate: ReportGeneration = generateOnce) => {
       signal?.throwIfAborted();
       const scenarioNetwork=(req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey||"xlayer";
       const scenarioOwner=(req as express.Request & { pulseJobPayer?: string }).pulseJobPayer||complimentaryAuthorization(req)?.owner||paymentPayer(req.header("PAYMENT-SIGNATURE")||req.header("X-PAYMENT"));
@@ -1438,9 +1440,17 @@ export function createApp(cfg: AppConfig, dependencies: {
       }
       if (!cfg.hasXaiKey) throw new Error("XAI_API_KEY not configured on server");
       const normalizedTier = tier === "premium" ? "premium" : "standard";
-      await reserveArcAi(req, normalizedTier);
-      const analysisCfg = signal ? { ...grokCfg, fetchImpl: ((input, init) => fetch(input, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) })) as typeof fetch } : grokCfg;
-      const result = await observeProvider("xai", `spot_${normalizedTier}`, () => runPreparedSpotAnalysis(analysisCfg, { ...body, tier, contextMarket,hierarchyMarkets, resolveGlobalScenario, ...modelLimits(normalizedTier) }, market,onGenerating));
+      const result = await generate(async previousError => {
+        const limits = modelLimits(normalizedTier);
+        if (previousError instanceof Error && previousError.name === "TimeoutError" && limits.reasoningEffort === "medium") {
+          limits.reasoningEffort = "low";
+        }
+        await reserveArcAi(req, normalizedTier, limits);
+        return observeProvider("xai", `spot_${normalizedTier}`, () => runPreparedSpotAnalysis(
+          { ...grokCfg, signal }, { ...body, tier, contextMarket, hierarchyMarkets, resolveGlobalScenario, ...limits },
+          market, previousError === undefined ? onGenerating : undefined,
+        ));
+      });
       signal?.throwIfAborted();
       await onEnriching?.();
       if (result.usage) {
@@ -1787,7 +1797,7 @@ export function createApp(cfg: AppConfig, dependencies: {
       signal.throwIfAborted();
       return persistence.jobs.transition(claimed.id, stage, detail, workerId);
     };
-    const regenerate = <T>(operation: () => Promise<T>) => runReceiptBoundOperation(persistence.jobs, claimed.id, cfg.PAID_REGENERATION_MAX_ATTEMPTS, operation, signal);
+    const regenerate: ReportGeneration = operation => runReceiptBoundOperation(persistence.jobs, claimed.id, cfg.PAID_REGENERATION_MAX_ATTEMPTS, operation, signal, workerId);
     const current = await persistence.jobs.get(claimed.id);
     if (!current || current.reportId || current.stage === "completed" || current.stage === "completed_partial") return;
     if (!current.receiptId || current.receipt?.settlementResult !== "settled") {
@@ -1809,17 +1819,19 @@ export function createApp(cfg: AppConfig, dependencies: {
         const body = current.input as { tokenAddress?: string; address?: string; toToken?: string; fromToken?: string; lang?: "en" | "zh" };
         const address = body.tokenAddress || body.address || body.toToken || body.fromToken;
         if (!address) throw new Error("Risk Guard requires the exact token address");
-        await phase("generating_analysis");
-        report = await regenerate(() => buildPaidTokenRisk(req, address, body.lang || "en"));
+        report = await buildPaidTokenRisk(req, address, body.lang || "en", signal, async operation => {
+          await phase("generating_analysis");
+          return regenerate(operation);
+        });
       } else if (current.mode === "spot") {
         const body = AnalysisBodySchema.parse(current.input);
-        report = await regenerate(() => buildSpotReport(
+        report = await buildSpotReport(
           req, body, tier === "premium" ? "premium" : "base", true,
           async () => {
             await phase("calculating_features");
           },
-          async () => { await phase("enriching_report"); }, signal,async()=>{await phase("generating_analysis");},
-        ));
+          async () => { await phase("enriching_report"); }, signal,async()=>{await phase("generating_analysis");}, regenerate,
+        );
         const global = (report as { global?: { candles: unknown[]; tier: string; context: { status: string } } }).global;
         partial = Boolean(global && (global.candles.length < GLOBAL_HISTORY_LIMIT || global.tier === "pro" && global.context.status !== "available"));
       } else if (current.mode === "prediction") {
@@ -1833,7 +1845,7 @@ export function createApp(cfg: AppConfig, dependencies: {
         const analysis = await regenerate(async () => {
           const limits = predictionModelLimits(tier);
           await reserveArcAi(req, tier, limits);
-          return observeProvider("xai", `prediction_${tier}`, () => runPreparedV5Analysis(grokCfg, {
+          return observeProvider("xai", `prediction_${tier}`, () => runPreparedV5Analysis({ ...grokCfg, signal }, {
             mode: "prediction", tier, lang: body.lang, context, userNote: body.userNote,
             fixture: isArc(req) && cfg.ARC_AI_MODE === "fixture", ...limits,
           }));
@@ -1859,7 +1871,7 @@ export function createApp(cfg: AppConfig, dependencies: {
         await phase("generating_analysis");
         const analysis = await regenerate(async () => {
           await reserveArcAi(req, tier);
-          return observeProvider("xai", `fused_${tier}`, () => runPreparedV5Analysis(grokCfg, {
+          return observeProvider("xai", `fused_${tier}`, () => runPreparedV5Analysis({ ...grokCfg, signal }, {
             mode: "fused", tier, lang: body.lang, userNote: body.userNote,
             context: buildFusedAiContext(prepared),
             ...aiControls(req, tier),
@@ -1945,7 +1957,7 @@ export function createApp(cfg: AppConfig, dependencies: {
 
   const mv = cfg.methodologyVersion;
 
-  const buildPaidTokenRisk = async (req: express.Request, address: string, lang: "en" | "zh") => {
+  const buildPaidTokenRisk = async (req: express.Request, address: string, lang: "en" | "zh", signal?: AbortSignal, generate: ReportGeneration = generateOnce) => {
     const key = (req as express.Request & { pulseNetworkKey?: NetworkKey }).pulseNetworkKey || "xlayer";
     const network = getNetwork(key);
     const evidence = cfg.NODE_ENV === "test"
@@ -1954,7 +1966,9 @@ export function createApp(cfg: AppConfig, dependencies: {
 
     let ai: Awaited<ReturnType<typeof runGrokTokenRiskAnalysis>> | null = null;
     if (cfg.hasXaiKey) {
-      ai = await observeProvider("xai", "token_risk", () => runGrokTokenRiskAnalysis(grokCfg, { evidence, lang, maxOutputTokens: cfg.GROK_MAX_OUTPUT_STANDARD }));
+      ai = await generate(() => observeProvider("xai", "token_risk", () => runGrokTokenRiskAnalysis(
+        { ...grokCfg, signal }, { evidence, lang, maxOutputTokens: cfg.GROK_MAX_OUTPUT_STANDARD },
+      )));
       if (ai.usage) {
         const cost = estimateAiCostUsd(cfg, ai.usage);
         recordAiUsage(ai.usage.promptTokens, ai.usage.completionTokens, cost, ai.usage.cachedTokens, 0);
@@ -2042,6 +2056,13 @@ export function createApp(cfg: AppConfig, dependencies: {
       }
       await persistence.jobs.transition(jobId, "payment_verified");
       await persistence.jobs.transition(jobId, "payment_settled");
+      if (req.get("Prefer")?.split(",").some(value => value.trim().toLowerCase() === "respond-async")) {
+        const accepted = await persistence.jobs.bindReceiptAndEnqueue(jobId, receiptFor(req, res, "risk", null));
+        res.setHeader("Preference-Applied", "respond-async");
+        res.status(202).json({ job: publicJobView(accepted), recoveryToken: acquired.recoveryToken, ...reportDelivery(jobId) });
+        wakeWorker();
+        return;
+      }
       await persistence.jobs.bindReceipt(jobId, receiptFor(req, res, "risk", null));
       await persistence.jobs.transition(jobId, "fetching_context");
       await persistence.jobs.transition(jobId, "generating_analysis");

@@ -179,7 +179,36 @@ describe("paid jobs and private reports", () => {
     const job = await store.get(acquired.job.id);
     assert.equal(job?.receiptId, "one-settlement");
     assert.equal(job?.regenerationAttempts, 2);
-    assert.equal(job?.events.filter((event) => event.stage === "failed_retriable").length, 2);
+    assert.equal(job?.events.filter((event) => event.stage === "retrying_analysis").length, 2);
+    assert.equal(job?.events.some((event) => event.stage === "failed_retriable"), false);
+  });
+
+  it("keeps a timed-out model attempt recoverable by the same worker and receipt", async () => {
+    const store = new MemoryJobStore();
+    const { job } = await store.acquire({
+      idempotencyKey: "timed-out-report", requestHash: "hash", resourceUrl: "/resource",
+      network: "eip155:8453", mode: "spot", tier: "premium", payer: "owner", maxRegenerationAttempts: 2,
+    });
+    await store.bindReceiptAndEnqueue(job.id, receipt("one-settlement"));
+    await store.claim("own-worker", 60);
+    const timeout = new DOMException("provider deadline", "TimeoutError");
+    let operations = 0;
+    await assert.rejects(runReceiptBoundOperation(store, job.id, 2, async () => {
+      operations++;
+      throw timeout;
+    }, undefined, "other-worker"), /lease lost/);
+    assert.equal(operations, 1);
+    assert.equal((await store.get(job.id))?.regenerationAttempts, 0);
+    const result = await runReceiptBoundOperation(store, job.id, 2, async previous => {
+      if (previous === undefined) throw timeout;
+      assert.equal(previous, timeout);
+      const snapshot = await store.get(job.id);
+      assert.equal(snapshot?.stage, "retrying_analysis");
+      assert.equal(snapshot?.events.at(-1)?.detail, "AI provider timeout");
+      assert.equal(snapshot?.receiptId, "one-settlement");
+      return "report";
+    }, undefined, "own-worker");
+    assert.equal(result, "report");
   });
 
   it("does not regenerate a failed deliverable before settlement", async () => {

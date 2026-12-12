@@ -9,6 +9,7 @@ import { PredictionAnalysisReport } from "./Report";
 import { Tip } from "./Tip";
 import { ReportHistory } from "./ReportHistory";
 import { beginLatestRequest, isLatestRequest, supersedeRequests } from "./latestRequest";
+import {reportStageLabel} from "./reportProgress";
 
 type Market = {
   id: string; question: string; description: string | null; resolutionSource: string | null;
@@ -76,20 +77,26 @@ export function PredictionWorkspace({ networkKey, wallet, lang, prices, onNeedWa
   async function recover(jobId: string, recoveryToken: string, requestId = reportRequestRef.current) {
     const response = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(jobId)}?fresh=${Date.now()}`, {
       headers: { "PULSE-RECOVERY-TOKEN": recoveryToken, "Cache-Control": "no-cache" }, cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error(`Prediction recovery failed (${response.status})`);
     const payload = await response.json() as { job?: { stage?: string } };
     const stage = payload.job?.stage || "";
     if (!isLatestRequest(reportRequestRef, requestId)) return "superseded";
     setJobStage(stage);
+    setError("");
     if (stage === "completed" || stage === "completed_partial") {
       const report = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(jobId)}/report?fresh=${Date.now()}`, {
         headers: { "PULSE-RECOVERY-TOKEN": recoveryToken, "Cache-Control": "no-cache" }, cache: "no-store",
+        signal: AbortSignal.timeout(30_000),
       });
       if (!report.ok) throw new Error(`Prediction report recovery failed (${report.status})`);
       const body = await report.json() as { report?: Record<string, unknown> };
-      if (body.report && isLatestRequest(reportRequestRef, requestId)) setResult(body.report);
-      clearJobRecovery(localStorage, networkKey, "prediction"); setJobStage("");
+      if (!isLatestRequest(reportRequestRef, requestId)) return "superseded";
+      if (!body.report || typeof body.report !== "object" || Array.isArray(body.report)) throw new Error("Saved prediction report could not be opened.");
+      setResult(body.report);
+      if (readJobRecovery(localStorage, networkKey, "prediction")?.jobId === jobId) clearJobRecovery(localStorage, networkKey, "prediction");
+      setJobStage("");
     }
     return stage;
   }
@@ -119,6 +126,7 @@ export function PredictionWorkspace({ networkKey, wallet, lang, prices, onNeedWa
     try {
       const response = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(saved.jobId)}/retry`, {
         method: "POST", headers: { "PULSE-RECOVERY-TOKEN": saved.recoveryToken, "Cache-Control": "no-cache" }, cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error(`Prediction recovery restart failed (${response.status})`);
       await poll(saved.jobId, saved.recoveryToken, requestId);
@@ -194,7 +202,7 @@ export function PredictionWorkspace({ networkKey, wallet, lang, prices, onNeedWa
       {error && <div className="err">{error}</div>}
     </div>
     <div className="card report-card"><div className="section">Prediction report</div>
-      {!result && <div className="report-empty"><div className="signal-orbit" aria-hidden><i /><i /><i /></div><h3>{jobStage ? jobStage.replaceAll("_", " ") : "Your prediction report lands here"}</h3><p>{jobStage ? "PULSE is polling this paid report automatically. Refreshing does not charge again." : "Select one crypto prediction, review its live evidence, then choose Quick or Pro analysis."}</p>{jobStage && <button type="button" className="btn btn-primary" onClick={() => void retryPredictionRecovery()}>Recover without paying again</button>}</div>}
+      {!result && <div className="report-empty"><div className="signal-orbit" aria-hidden><i /><i /><i /></div><h3>{jobStage ? reportStageLabel(jobStage, lang) : "Your prediction report lands here"}</h3><p>{jobStage ? "PULSE is polling this paid report automatically. Refreshing does not charge again." : "Select one crypto prediction, review its live evidence, then choose Quick or Pro analysis."}</p>{jobStage && <button type="button" className="btn btn-primary" onClick={() => void retryPredictionRecovery()}>Recover without paying again</button>}</div>}
       {result && <PredictionAnalysisReport data={result} />}
       <ReportHistory networkKey={networkKey} scope="prediction" wallet={wallet} onOpen={setResult} />
     </div>

@@ -1,7 +1,7 @@
 import { buildMarketContext, type SpotMarketContext } from "@pulse/market";
 import { GlobalNarrativeSchema, SpotGeneratedAnalysisSchema, type GlobalNarrative, type GlobalReport } from "@pulse/schemas";
 import { systemPrompt, userPromptPayload } from "./prompts.js";
-import { spotOutputTokenLimit, type GrokConfig, type AnalysisRequest, type AnalysisResult } from "./grok.js";
+import { grokRequestSignal, spotOutputTokenLimit, type GrokConfig, type AnalysisRequest, type AnalysisResult } from "./grok.js";
 import { GLOBAL_HISTORY_LIMIT, globalContextTimeframe, prepareGlobalReport, globalPromptEvidence, finishGlobalReport, globalCompatibility } from "./globalReport.js";
 import {loadGlobalMarketSet} from "./globalMarketSet.js";
 
@@ -56,7 +56,8 @@ export async function runPreparedSpotAnalysis(cfg: GrokConfig, req: AnalysisRequ
   const maxOutputTokens = spotOutputTokenLimit(req.tier, req.maxOutputTokens), reasoningEffort = req.reasoningEffort ?? (req.tier === "premium" ? "medium" : "low");
   await onPrepared?.();
   const res = await (cfg.fetchImpl ?? fetch)(`${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(90_000),
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+    signal: grokRequestSignal(cfg, req.tier === "premium" ? 120_000 : 90_000),
     body: JSON.stringify({ model: cfg.model, temperature: .2, reasoning_effort: reasoningEffort, max_tokens: maxOutputTokens,
       response_format: { type: "json_schema", json_schema: { name: `pulse_global_${req.tier}_v3_map`, strict: true, schema: narrativeJsonSchema(prepared) } },
       messages: [{ role: "system", content: sys }, { role: "user", content: user }] }),

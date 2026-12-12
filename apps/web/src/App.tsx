@@ -194,8 +194,9 @@ export function App() {
   const paidMetaScope = tab === "safety" ? "risk" : "global";
   const paidMeta = paidMetaSlots[paidMetaScope];
   const setPaidMeta = (value: string | null) => setPaidMetaSlots(slots => ({ ...slots, [paidMetaScope]: value }));
-  const [spotJob, setSpotJob] = useState<ReportProgressState | null>(null);
-  const recoveryBusyRef=useRef(false);
+  const reportJobScope = tab === "safety" ? "risk" : tab === "analyze" ? "spot" : null;
+  const [reportJob, setReportJob] = useState<ReportProgressState | null>(null);
+  const recoveryBusyRef=useRef<number|null>(null);
   const [recoveryBusy,setRecoveryBusy]=useState(false);
   const [paymentProgress, setPaymentProgress] = useState<string | null>(null);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
@@ -405,16 +406,30 @@ export function App() {
     setSpotPairDraft(null);
     setTradeIntent(null);
     setPaidMetaSlots({ global: null, risk: null });
-    setSpotJob(null);
+    setReportJob(null);
     setPaymentProgress(null);
     setLoading(false);
     setBusyAction(null);
   }, [networkKey]);
 
   useEffect(() => {
-    const saved = readJobRecovery(localStorage, networkKey, "spot");
-    if (saved) { const requestId = beginLatestRequest(reportRequestRef); void pollSpotJob(saved.jobId, saved.recoveryToken, networkKey, requestId).catch((failure) => { if (isLatestRequest(reportRequestRef, requestId)) setRecoveryError(failure instanceof Error ? failure.message : String(failure)); }); }
-  }, [networkKey]);
+    supersedeRequests(reportRequestRef);
+    recoveryBusyRef.current = null;
+    setRecoveryBusy(false);
+    setReportJob(null);
+    setRecoveryError(null);
+    setPaymentProgress(null);
+    setLoading(false);
+    setBusyAction(null);
+    if (!reportJobScope) return;
+    const saved = readJobRecovery(localStorage, networkKey, reportJobScope);
+    if (saved) {
+      const requestId = beginLatestRequest(reportRequestRef);
+      void pollReportJob(saved.jobId, saved.recoveryToken, networkKey, reportJobScope, requestId).catch(failure => {
+        if (isLatestRequest(reportRequestRef, requestId)) setRecoveryError(failure instanceof Error ? failure.message : String(failure));
+      });
+    }
+  }, [networkKey, reportJobScope]);
 
   const change = Number(ticker?.change24hPct ?? 0);
   const service = String(result?.service || "");
@@ -523,20 +538,20 @@ export function App() {
   }, [tab, teaserScope]);
 
   /** Paid call: check the selected network's payment balance, then let the wallet sign x402. */
-  async function recoverSpotJob(jobId: string, recoveryToken: string, recoveryNetwork: WebNetworkKey, requestId = reportRequestRef.current) {
-    setRecoveryError(null);
+  async function recoverReportJob(jobId: string, recoveryToken: string, recoveryNetwork: WebNetworkKey, scope: "spot" | "risk", requestId: number) {
     const status = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(jobId)}?fresh=${Date.now()}`, {
       headers: { "PULSE-RECOVERY-TOKEN": recoveryToken, "Cache-Control": "no-cache" },
       cache: "no-store",
       signal: AbortSignal.timeout(20_000),
     });
-    if (!status.ok) throw new Error(`Spot job recovery failed (${status.status})`);
+    if (!status.ok) throw new Error(`Report status request failed (${status.status})`);
     const payload = await status.json() as { job?: ReportJobSnapshot };
     const stage = payload.job?.stage || "";
     if (!isLatestRequest(reportRequestRef, requestId)) return "superseded";
-    setSpotJob((current) => ({ ...payload.job, id: jobId, stage, lastCheckedAt: Date.now(), startedAt: current?.id === jobId ? current.startedAt : Date.parse(payload.job?.createdAt||"")||Date.now() }));
+    setRecoveryError(null);
+    setReportJob((current) => ({ ...payload.job, id: jobId, stage, lastCheckedAt: Date.now(), startedAt: current?.id === jobId ? current.startedAt : Date.parse(payload.job?.createdAt||"")||Date.now() }));
     if (stage === "completed" || stage === "completed_partial") {
-      setSpotJob(current=>current?.id===jobId?{...current,stage:"opening_report",updatedAt:new Date().toISOString(),events:[...(current.events||[]),{stage:"opening_report",at:new Date().toISOString()}]}:current);
+      setReportJob(current=>current?.id===jobId?{...current,stage:"opening_report",updatedAt:new Date().toISOString(),events:[...(current.events||[]),{stage:"opening_report",at:new Date().toISOString()}]}:current);
       const report = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(jobId)}/report?fresh=${Date.now()}`, {
         headers: { "PULSE-RECOVERY-TOKEN": recoveryToken, "Cache-Control": "no-cache" },
         cache: "no-store",
@@ -544,30 +559,34 @@ export function App() {
       });
       if (!report.ok) {
         const failure = await report.json().catch(() => ({})) as { error?: string; recoverable?: boolean };
-        throw new Error(`${failure.error || `Spot report recovery failed (${report.status})`}${failure.recoverable ? ". Your paid report is safe; retry recovery." : ""}`);
+        throw new Error(`${failure.error || `Report recovery failed (${report.status})`}${failure.recoverable ? ". The saved report is safe; opening will be retried." : ""}`);
       }
       const body = await report.json() as { report?: Record<string, unknown> };
       if (!isLatestRequest(reportRequestRef, requestId)) return "superseded";
       if (!body.report || typeof body.report !== "object" || Array.isArray(body.report)) throw new Error("Saved report could not be opened. Your recovery access is retained; retry without paying.");
-      if (body.report) {
-        const reportInstId = typeof body.report.instId === "string" ? body.report.instId : null;
-        const reportTimeframe = typeof body.report.timeframe === "string" ? body.report.timeframe : null;
+      const savedReport = body.report;
+      if (scope === "risk") {
+        if (typeof savedReport.address === "string") setTokenAddr(savedReport.address);
+        setReportSlots(slots => storeScopedReport(slots, savedReport, "risk"));
+      } else {
+        const reportInstId = typeof savedReport.instId === "string" ? savedReport.instId : null;
+        const reportTimeframe = typeof savedReport.timeframe === "string" ? savedReport.timeframe : null;
         if (reportInstId) setInstId(reportInstId);
         if (reportTimeframe) setTimeframe(reportTimeframe);
-        setResult({ ...withSetupAccess(body.report,{kind:"job",id:jobId,token:recoveryToken}), service: typeof body.report.service === "string" ? body.report.service : body.report.tier === "premium" ? "spot_analysis_premium" : "spot_analysis_standard" });
+        setReportSlots(slots => storeScopedReport(slots, { ...withSetupAccess(savedReport,{kind:"job",id:jobId,token:recoveryToken}), service: typeof savedReport.service === "string" ? savedReport.service : savedReport.tier === "premium" ? "spot_analysis_premium" : "spot_analysis_standard" }, "global"));
       }
-      if(readJobRecovery(localStorage,recoveryNetwork,"spot")?.jobId===jobId)clearJobRecovery(localStorage, recoveryNetwork, "spot");
-      setSpotJob(null);
+      if(readJobRecovery(localStorage,recoveryNetwork,scope)?.jobId===jobId)clearJobRecovery(localStorage, recoveryNetwork, scope);
+      setReportJob(null);
     }
     return stage;
   }
 
-  async function pollSpotJob(jobId: string, recoveryToken: string, recoveryNetwork: WebNetworkKey, requestId: number) {
+  async function pollReportJob(jobId: string, recoveryToken: string, recoveryNetwork: WebNetworkKey, scope: "spot" | "risk", requestId: number) {
     let lastTransientError: unknown = null;
     for (let attempt = 0; attempt < 180; attempt += 1) {
       if (!isLatestRequest(reportRequestRef, requestId)) return "superseded";
       try {
-        const stage = await recoverSpotJob(jobId, recoveryToken, recoveryNetwork, requestId);
+        const stage = await recoverReportJob(jobId, recoveryToken, recoveryNetwork, scope, requestId);
         if (stage === "superseded" || stage === "completed" || stage === "completed_partial") return stage;
         if (["failed_retriable", "failed_terminal", "manual_reconciliation"].includes(stage)) {
           throw new Error("The paid report job stopped before delivery. Press Recover report now; PULSE will regenerate it from the settled receipt without another payment.");
@@ -588,12 +607,12 @@ export function App() {
       : "The paid report is still processing. Press Recover report now to continue without paying again.");
   }
 
-  async function retrySpotRecovery() {
-    if(recoveryBusyRef.current)return;
-    const saved = readJobRecovery(localStorage, networkKey, "spot");
-    if (!saved) return setRecoveryError("No recoverable paid Global report is stored in this browser for the selected network.");
+  async function retryReportRecovery() {
+    if(recoveryBusyRef.current || !reportJobScope)return;
+    const saved = readJobRecovery(localStorage, networkKey, reportJobScope);
+    if (!saved) return setRecoveryError("No recoverable report is stored in this browser for the selected service and network.");
     const requestId = beginLatestRequest(reportRequestRef);
-    recoveryBusyRef.current=true;setRecoveryBusy(true);
+    recoveryBusyRef.current=requestId;setRecoveryBusy(true);
     try {
       setRecoveryError(null);
       const retry = await fetch(`${API_BASE}/v1/jobs/${encodeURIComponent(saved.jobId)}/retry`, {
@@ -606,10 +625,10 @@ export function App() {
         const body = await retry.json().catch(() => ({})) as { error?: string };
         throw new Error(body.error || `Report recovery restart failed (${retry.status})`);
       }
-      await pollSpotJob(saved.jobId, saved.recoveryToken, networkKey, requestId);
+      await pollReportJob(saved.jobId, saved.recoveryToken, networkKey, reportJobScope, requestId);
     }
     catch (failure) { if(isLatestRequest(reportRequestRef,requestId))setRecoveryError(failure instanceof Error ? failure.message : String(failure)); }
-    finally {recoveryBusyRef.current=false;setRecoveryBusy(false);}
+    finally {if(recoveryBusyRef.current===requestId){recoveryBusyRef.current=null;setRecoveryBusy(false);}}
   }
 
   function openTradeFromReport(intent: ReportTradeIntent) {
@@ -620,7 +639,7 @@ export function App() {
   }
 
   function openSavedGlobalReport(report:Record<string,unknown>){
-    supersedeRequests(reportRequestRef);setSpotJob(null);setRecoveryError(null);setLoading(false);setBusyAction(null);
+    supersedeRequests(reportRequestRef);setReportJob(null);setRecoveryError(null);setLoading(false);setBusyAction(null);
     if(typeof report.instId==="string")setInstId(report.instId);
     if(typeof report.timeframe==="string")setTimeframe(report.timeframe);
     setResult({...report,service:typeof report.service==="string"?report.service:report.tier==="premium"?"spot_analysis_premium":"spot_analysis_standard"});
@@ -631,7 +650,7 @@ export function App() {
     setInstId(candidatePair);
     setTimeframe(candidateTimeframe);
     setReportSlots(slots => ({ ...slots, global: null }));
-    setSpotJob(null);
+    setReportJob(null);
     setTradeIntent(null);
     setLoading(false);
     setBusyAction(null);
@@ -685,9 +704,10 @@ export function App() {
       setPaymentProgress(complimentary?"Opening complimentary test access…":recovering ? "Recovering your saved payment. No new payment signature is requested." : "Open your wallet and sign the x402 payment. A report job exists only after the signature is accepted.");
       const paidFetch = await createWalletPaidFetch(wallet, networkKey,{complimentaryOnly:complimentary});
       const telegramDelivery = new URLSearchParams(window.location.search).get("tg");
+      const isRiskReport = action === "token" || action === "preflight";
       const res = await paidFetch(`${API_BASE}${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json", ...(telegramDelivery ? { "PULSE-TELEGRAM-DELIVERY": telegramDelivery } : {}) },
+        headers: { "Content-Type": "application/json", Accept: "application/json", ...(isRiskReport ? { Prefer: "respond-async" } : {}), ...(telegramDelivery ? { "PULSE-TELEGRAM-DELIVERY": telegramDelivery } : {}) },
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
@@ -700,18 +720,17 @@ export function App() {
         );
       }
       if (res.status === 202) {
-        if (action === "token" || action === "preflight") {
-          throw new Error("This paid Risk Guard report is already processing. Open Paid report history → Sync with wallet to recover it. Do not purchase it again.");
-        }
+        const scope = isRiskReport ? "risk" : "spot";
         const accepted = data as { job?: ReportJobSnapshot & { id?: string }; recoveryToken?: string };
         if (!accepted.job?.id || !accepted.recoveryToken) throw new Error("Paid job response is missing its recovery capability");
         const request = body as { instId?: string; timeframe?: string };
-        saveJobRecovery(localStorage, networkKey, { jobId: accepted.job.id, recoveryToken: accepted.recoveryToken, createdAt: new Date().toISOString(), label: `${request.instId || instId} · ${request.timeframe || timeframe}`, tier: action }, "spot");
-        setSpotJob({ ...accepted.job, id: accepted.job.id, stage: accepted.job.stage || "payment_settled", startedAt: Date.parse(accepted.job.createdAt||"")||Date.now(),lastCheckedAt:Date.now() });
-        setPaymentProgress(null);
-        await pollSpotJob(accepted.job.id, accepted.recoveryToken, networkKey, requestId);
+        saveJobRecovery(localStorage, networkKey, { jobId: accepted.job.id, recoveryToken: accepted.recoveryToken, createdAt: accepted.job.createdAt || new Date().toISOString(), label: isRiskReport ? `Risk Guard · ${tokenAddr}` : `${request.instId || instId} · ${request.timeframe || timeframe}`, tier: action }, scope);
         if (!isLatestRequest(reportRequestRef, requestId)) return;
-        setPaidMeta(`paid by ${shortAddr(wallet)} via x402`);
+        setReportJob({ ...accepted.job, id: accepted.job.id, stage: accepted.job.stage || "payment_settled", startedAt: Date.parse(accepted.job.createdAt||"")||Date.now(),lastCheckedAt:Date.now() });
+        setPaymentProgress(null);
+        await pollReportJob(accepted.job.id, accepted.recoveryToken, networkKey, scope, requestId);
+        if (!isLatestRequest(reportRequestRef, requestId)) return;
+        setPaidMeta(complimentary ? "Complimentary test access" : `paid by ${shortAddr(wallet)} via x402`);
         await refreshBalances(wallet);
         return;
       }
@@ -720,7 +739,7 @@ export function App() {
       }
       if (!isLatestRequest(reportRequestRef, requestId)) return;
       setResult(data as Record<string, unknown>);
-      setPaidMeta(`paid by ${shortAddr(wallet)} via x402`);
+      setPaidMeta(complimentary ? "Complimentary test access" : `paid by ${shortAddr(wallet)} via x402`);
       await refreshBalances(wallet);
       if (path.includes("analysis") && !candles.length) void loadTeaser();
     } catch (e) {
@@ -980,7 +999,7 @@ export function App() {
       {(tab === "prediction" || tab === "safety") && <header className="workspace-page-heading"><h1>{experience.title}</h1><p>{experience.lead}</p><div className="nfa">{d.nfa}</div></header>}
 
       {tab === "analyze" && <section className="card global-market-workspace" aria-label="Selected market and chart">
-        <div className="global-market-controls"><div className="field"><label htmlFor="market-pair">{networkKey === "arc" ? (lang === "zh" ? "市场交易对" : "Market pair") : d.symbol} <Tip text={networkKey === "arc" ? (lang === "zh" ? "选择实时 OKX 研究市场。BTC 对应 Arc cirBTC/USDC，ETH 对应 WETH/USDC。" : "Choose a live OKX research instrument. BTC maps to Arc cirBTC/USDC and ETH to WETH/USDC for execution.") : d.symbolTip}/></label><MarketPairPicker id="market-pair" networkKey={networkKey} lang={lang} value={instId} onSelect={instrument => { supersedeRequests(reportRequestRef); setInstId(instrument.instId); setResult(null); setSpotJob(null); setLoading(false); setBusyAction(null); }}/></div><div className="field"><label htmlFor="market-timeframe">{d.timeframe} <Tip text={networkKey === "arc" ? (lang === "zh" ? "所选市场的 K 线周期；行情来源按市场区分。" : "Candle interval for the selected market. Data source follows the chosen market.") : d.tfTip}/></label><TimeframePicker id="market-timeframe" value={timeframe} networkKey={networkKey} onChange={next => { supersedeRequests(reportRequestRef); setTimeframe(next); setResult(null); setSpotJob(null); setLoading(false); setBusyAction(null); }}/></div><span className="market-auto-status" role="status">{marketLoading ? d.loading : lang === "zh" ? "行情自动更新" : "Market data updates automatically"}</span></div>
+        <div className="global-market-controls"><div className="field"><label htmlFor="market-pair">{networkKey === "arc" ? (lang === "zh" ? "市场交易对" : "Market pair") : d.symbol} <Tip text={networkKey === "arc" ? (lang === "zh" ? "选择实时 OKX 研究市场。BTC 对应 Arc cirBTC/USDC，ETH 对应 WETH/USDC。" : "Choose a live OKX research instrument. BTC maps to Arc cirBTC/USDC and ETH to WETH/USDC for execution.") : d.symbolTip}/></label><MarketPairPicker id="market-pair" networkKey={networkKey} lang={lang} value={instId} onSelect={instrument => { supersedeRequests(reportRequestRef); setInstId(instrument.instId); setResult(null); setReportJob(null); setLoading(false); setBusyAction(null); }}/></div><div className="field"><label htmlFor="market-timeframe">{d.timeframe} <Tip text={networkKey === "arc" ? (lang === "zh" ? "所选市场的 K 线周期；行情来源按市场区分。" : "Candle interval for the selected market. Data source follows the chosen market.") : d.tfTip}/></label><TimeframePicker id="market-timeframe" value={timeframe} networkKey={networkKey} onChange={next => { supersedeRequests(reportRequestRef); setTimeframe(next); setResult(null); setReportJob(null); setLoading(false); setBusyAction(null); }}/></div><span className="market-auto-status" role="status">{marketLoading ? d.loading : lang === "zh" ? "行情自动更新" : "Market data updates automatically"}</span></div>
         <p><RouteAvailability network={networkKey} pair={instId} mapped={selectedExecution.mapped} fallback={selectedExecution.label}/></p>
         <div className="chart-head"><span title={instId}>{marketPairLabel(instId)}</span><span className="muted">{timeframe} · OKX · Free market preview</span></div>{networkKey === "arc" && ["BTC-USDT", "ETH-USDT"].includes(instId) && <small className="market-source-note">{instId === "BTC-USDT" ? "Arc cirBTC/USDC" : "Arc WETH/USDC"} · {lang === "zh" ? "图表使用 OKX 参考行情；实际成交使用 Arc 独立报价。" : "Chart uses OKX reference data; Arc execution uses a separate live quote."}</small>}
         <div className="global-market-reference" aria-label="Market reference chart">
@@ -1122,7 +1141,7 @@ export function App() {
 
         <div className="card report-card">
           <div className="section">{d.report}</div>
-          {!result && (spotJob ? <PaidReportProgress job={spotJob} lang={lang} onRecover={()=>void retrySpotRecovery()} recovering={recoveryBusy} error={recoveryError}/> : <div className="report-empty"><div className="signal-orbit" aria-hidden><i/><i/><i/></div><h3>{paymentProgress ? "Complete the wallet step" : d.emptyTitle}</h3><p>{paymentProgress || d.emptyReport}</p>{recoveryError&&<div className="recovery-error">{recoveryError}</div>}</div>)}
+          {!result && (reportJob ? <PaidReportProgress job={reportJob} lang={lang} onRecover={()=>void retryReportRecovery()} recovering={recoveryBusy} error={recoveryError}/> : <div className="report-empty"><div className="signal-orbit" aria-hidden><i/><i/><i/></div><h3>{paymentProgress ? "Complete the wallet step" : d.emptyTitle}</h3><p>{paymentProgress || d.emptyReport}</p>{recoveryError&&<div className="recovery-error">{recoveryError}</div>}</div>)}
 
           {result && service === "token_scan" && <SafetyTokenReport data={result} />}
           {result && service === "preflight" && <SafetyPreflightReport data={result} />}

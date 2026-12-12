@@ -4,7 +4,7 @@ import { put as putBlob } from "@vercel/blob";
 
 export const JOB_STAGES = [
   "payment_authorized", "payment_verified", "payment_settled", "fetching_context",
-  "calculating_features", "generating_analysis", "enriching_report", "validating_report", "saving_report", "completed",
+  "calculating_features", "generating_analysis", "retrying_analysis", "enriching_report", "validating_report", "saving_report", "completed",
   "completed_partial", "failed_retriable", "failed_terminal", "manual_reconciliation",
 ] as const;
 
@@ -81,6 +81,7 @@ export function decryptReport(envelopeJson: string, base64urlKey: string): strin
 
 type JobCreateRequired = Omit<AnalysisJob, "id" | "stage" | "events" | "reportId" | "receiptId" | "receipt" | "recoveryTokenHash" | "regenerationAttempts" | "createdAt" | "updatedAt" | "input" | "networkKey" | "requesterIp">;
 export type JobCreateInput = JobCreateRequired & Partial<Pick<AnalysisJob, "input" | "networkKey" | "requesterIp">>;
+type AutomaticRegeneration = { detail: string; workerId?: string };
 
 export interface JobStore {
   acquire(input: JobCreateInput): Promise<{ job: AnalysisJob; created: boolean; recoveryToken?: string }>;
@@ -90,7 +91,7 @@ export interface JobStore {
   bindReceipt(jobId: string, receipt: PaymentReceipt): Promise<AnalysisJob>;
   bindReceiptAndEnqueue(jobId: string, receipt: PaymentReceipt): Promise<AnalysisJob>;
   attachReport(jobId: string, reportId: string, partial?: boolean, workerId?: string): Promise<AnalysisJob>;
-  grantRegeneration(jobId: string): Promise<AnalysisJob>;
+  grantRegeneration(jobId: string, retry?: AutomaticRegeneration): Promise<AnalysisJob>;
   enqueue(jobId: string): Promise<void>;
   claim(workerId: string, leaseSeconds: number): Promise<AnalysisJob | null>;
   ack(jobId: string, workerId: string): Promise<void>;
@@ -109,23 +110,26 @@ export async function runReceiptBoundOperation<T>(
   store: JobStore,
   jobId: string,
   maxRegenerationAttempts: number,
-  operation: () => Promise<T>,
+  operation: (previousError?: unknown) => Promise<T>,
   signal?: AbortSignal,
+  workerId?: string,
 ): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRegenerationAttempts; attempt += 1) {
     try {
       signal?.throwIfAborted();
-      return await operation();
+      return await operation(lastError);
     } catch (error) {
       signal?.throwIfAborted();
       if (error instanceof Error && error.message === "Report worker lease lost") throw error;
       lastError = error;
       if (attempt >= maxRegenerationAttempts) break;
-      await store.transition(jobId, "failed_retriable", error instanceof Error ? error.message : String(error));
-      const regenerated = await store.grantRegeneration(jobId);
+      const timeout = error instanceof Error && error.name === "TimeoutError";
+      const regenerated = await store.grantRegeneration(jobId, {
+        detail: timeout ? "AI provider timeout" : "AI generation failed",
+        workerId,
+      });
       if (regenerated.stage === "manual_reconciliation") throw error;
-      await store.transition(jobId, "generating_analysis", `automatic regeneration ${attempt + 1}`);
     }
   }
   throw lastError;
@@ -295,16 +299,18 @@ export class MemoryJobStore implements JobStore {
     return job;
   }
 
-  async grantRegeneration(jobId: string) {
+  async grantRegeneration(jobId: string, retry?: AutomaticRegeneration) {
     const current = this.jobs.get(jobId);
     if (!current) throw new Error("Job not found");
-    if (!current.receiptId) throw new Error("A settled payment receipt must be bound before regeneration");
+    const lease = this.leased.get(jobId);
+    if (retry?.workerId && (lease?.workerId !== retry.workerId || lease.expiresAt <= Date.now())) throw new Error("Report worker lease lost");
+    if (!current.receiptId || current.receipt?.settlementResult !== "settled") throw new Error("A settled payment receipt must be bound before regeneration");
     if (current.regenerationAttempts >= current.maxRegenerationAttempts) {
-      return this.transition(jobId, "manual_reconciliation", "regeneration attempts exhausted");
+      return this.transition(jobId, "manual_reconciliation", "regeneration attempts exhausted", retry?.workerId);
     }
     const next = Object.freeze({ ...current, regenerationAttempts: current.regenerationAttempts + 1 });
     this.jobs.set(jobId, next);
-    return this.transition(jobId, "fetching_context", "receipt-bound regeneration");
+    return this.transition(jobId, retry ? "retrying_analysis" : "fetching_context", retry?.detail ?? "receipt-bound regeneration", retry?.workerId);
   }
 
   async enqueue(jobId: string) {
@@ -456,11 +462,11 @@ export class RedisJobStore implements JobStore {
     return decodedJob(encoded);
   }
 
-  async grantRegeneration(jobId: string) {
+  async grantRegeneration(jobId: string, retry?: AutomaticRegeneration) {
     const at = nowIso();
-    const encoded = await this.redis.eval<[string, string], string | AnalysisJob>(
-      "local raw=redis.call('GET',KEYS[1]); if not raw then return redis.error_reply('Job not found') end; local j=cjson.decode(raw); if not j.receiptId or j.receiptId==cjson.null then return redis.error_reply('A settled payment receipt must be bound before regeneration') end; local detail; if j.regenerationAttempts>=j.maxRegenerationAttempts then j.stage='manual_reconciliation'; detail='regeneration attempts exhausted'; if j.receipt and j.receipt~=cjson.null then j.receipt.failureState={stage=j.stage,detail=detail,at=ARGV[1]} end else j.regenerationAttempts=j.regenerationAttempts+1; j.stage='fetching_context'; detail='receipt-bound regeneration' end; j.updatedAt=ARGV[1]; table.insert(j.events,{stage=j.stage,at=ARGV[1],detail=detail}); local out=cjson.encode(j); redis.call('SET',KEYS[1],out,'EX',ARGV[2]); return out",
-      [this.jobKey(jobId)], [at, String(this.retentionSeconds)],
+    const encoded = await this.redis.eval<string[], string | AnalysisJob>(
+      "local raw=redis.call('GET',KEYS[1]); if not raw then return redis.error_reply('Job not found') end; if ARGV[5]~='' and redis.call('GET',KEYS[2])~=ARGV[5] then return redis.error_reply('Report worker lease lost') end; local j=cjson.decode(raw); if not j.receiptId or j.receiptId==cjson.null or not j.receipt or j.receipt==cjson.null or j.receipt.settlementResult~='settled' then return redis.error_reply('A settled payment receipt must be bound before regeneration') end; local detail; if j.regenerationAttempts>=j.maxRegenerationAttempts then j.stage='manual_reconciliation'; detail='regeneration attempts exhausted'; j.receipt.failureState={stage=j.stage,detail=detail,at=ARGV[1]} else j.regenerationAttempts=j.regenerationAttempts+1; j.stage=ARGV[3]; detail=ARGV[4] end; j.updatedAt=ARGV[1]; table.insert(j.events,{stage=j.stage,at=ARGV[1],detail=detail}); local out=cjson.encode(j); redis.call('SET',KEYS[1],out,'EX',ARGV[2]); return out",
+      [this.jobKey(jobId), this.leaseOwnerKey(jobId)], [at, String(this.retentionSeconds), retry ? "retrying_analysis" : "fetching_context", retry?.detail ?? "receipt-bound regeneration", retry?.workerId ?? ""],
     );
     return decodedJob(encoded);
   }

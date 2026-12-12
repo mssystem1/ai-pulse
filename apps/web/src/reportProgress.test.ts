@@ -11,4 +11,6 @@ test("completed jobs display report loading and all server stages have readable 
   assert.equal(reportStageLabel("opening_report"),"Opening your report");
   for(const stage of ["fetching_context","calculating_features","generating_analysis","enriching_report","validating_report","saving_report","completed_partial"])assert.ok(!reportStageLabel(stage).includes("_"));
   assert.equal(reportProgressModel({id:"job",stage:"opening_report",startedAt:1000},2000).active,6);
+  assert.equal(reportStageLabel("retrying_analysis"),"Retrying AI analysis");
+  assert.equal(reportProgressModel({id:"job",stage:"retrying_analysis",startedAt:1000},2000).active,3);
 });

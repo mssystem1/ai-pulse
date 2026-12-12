@@ -8,7 +8,13 @@ export type GrokConfig = {
   baseUrl: string;
   model: string;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 };
+
+export function grokRequestSignal(config: Pick<GrokConfig, "signal">, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return config.signal ? AbortSignal.any([config.signal, timeout]) : timeout;
+}
 
 export type AnalysisReasoningEffort = "none" | "low" | "medium";
 
