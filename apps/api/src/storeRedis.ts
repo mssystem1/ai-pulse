@@ -19,6 +19,12 @@ export class StoreRedis {
   private command(command: unknown[]) { return runKvCommand(command, "Durable store", this.connection); }
   /** Passive transport status: catalog reads must not spend another Redis command. */
   status() { return kvCircuitStatus(Date.now(), this.connection); }
+  async datasetBytes(): Promise<number> {
+    const info = await this.command(["INFO", "memory"]);
+    const bytes = typeof info === "string" ? /^used_memory_dataset:(\d+)\r?$/m.exec(info)?.[1] : undefined;
+    if (bytes === undefined) throw new Error("Redis did not report its dataset size");
+    return Number(bytes);
+  }
   async get<T>(key: string): Promise<T | null> {
     return decodeValue<T>(await this.command(["GET", key]));
   }

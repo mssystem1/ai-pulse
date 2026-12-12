@@ -194,14 +194,15 @@ Market-history configuration is also environment-driven:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TERMINAL_HISTORY_ENABLED` | `1` | Enable retained public sessions and liquidity history, alongside the Terminal feature flag |
-| `TERMINAL_HISTORY_RETENTION_DAYS` | `45` | Executed-trade aggregate retention, 2–90 days |
+| `TERMINAL_HISTORY_RETENTION_DAYS` | `31` | Public executed-trade cache, measured from the observation's UTC day |
+| `TERMINAL_HISTORY_REDIS_DATASET_LIMIT_BYTES` | `1400000000` | Pause public-market collectors above this native Redis dataset size to leave space for persistence. Retained reads remain available. |
 | `TERMINAL_HISTORY_BOOK_RETENTION_DAYS` | `7` | Retained book observation window, 1–31 days |
 | `TERMINAL_HISTORY_BOOK_SAMPLE_MS` | `60000` | Actual book sampling cadence, 1,000–300,000 ms |
 | `TERMINAL_HISTORY_BOOK_LEVELS` | `50` | Retained book levels per side, 5–400 |
 | `TERMINAL_HISTORY_PAGES_PER_BATCH` | `20` | Maximum execution pages per resumable batch |
 | `TERMINAL_HISTORY_WORK_MS` | `20000` | Work budget between source calls; an in-flight archive request may finish later |
 | `TERMINAL_HISTORY_POLL_MS` | `15000` | Long-lived collector interval |
-| `TERMINAL_HISTORY_MARKETS` | Eight listed Spot pairs | Exact markets collected in the background |
+| `TERMINAL_HISTORY_MARKETS` | Eight listed Spot pairs | The first pair seeds recent execution history until a trader requests a pair. With demand-only depth disabled, the list also selects live book markets. |
 
 Production history uses the existing durable Redis/KV configuration. On a long-lived API host, `FEATURE_TRADING_TERMINAL=1` and `TERMINAL_HISTORY_ENABLED=1` start public-data collection automatically; the trading automation switch is independent. Live books and execution/archive backfill have separate timers, source clients and fenced leases, so a slow historical download cannot stop current book sampling. Serverless hosts must call the authenticated automation tick on a regular schedule; browser collection alone is insufficient for continuous history. Configure serverless request duration to accommodate bounded archive downloads. Explicitly selected sessions receive a bounded priority turn while existing backlog resumes. A missing archive, rate limit or source outage leaves a visible gap, source/retry reason and resumable checkpoint.
 

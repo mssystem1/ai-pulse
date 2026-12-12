@@ -212,6 +212,32 @@ test("startup primes a bounded default history instead of all assets and selecte
  assert.equal(await storage.get(`${ns}:day:ETH-USDT:spot:${Math.floor(now/fullDay)*fullDay}`),null);
  await history.ensure({instId:"ETH-USDT",start:now-2*minute,end:now});
  await history.collect({captureBooks:false,maxJobs:1});assert.equal(calls[0],"ETH-USDT");
+ assert.equal(await storage.get(`${ns}:day:SOL-USDT:spot:${Math.floor(now/fullDay)*fullDay}`),null);
+});
+
+test("backfilling an older day does not extend its lifetime or leave it in the collector queue",async()=>{
+ let now=day+2*fullDay+minute;
+ const ns="source-retention:terminal-public-history:v1",storage=new MemoryTerminalHistoryStorage(()=>now);
+ const history=new TerminalMarketHistory({storage,now:()=>now,namespace:"source-retention",retentionDays:2,
+  tradeArchive:async()=>emptyBatch(now),fetchTrades:async()=>emptyBatch(now)});
+ const dayKey=`${ns}:day:BTC-USDT:spot:${day}`;
+ await history.ensure({instId:"BTC-USDT",start:day,end:day+minute,includeBooks:false});
+ assert.ok(await storage.get(dayKey));
+ now=day+3*fullDay;
+ assert.equal(await storage.get(dayKey),null);
+ await history.collect({captureBooks:false,maxJobs:1});
+ const queue=await storage.get<{days:string[]}>(`${ns}:queue:`);
+ assert.deepEqual(queue?.days,[]);
+});
+
+test("public cache capacity pauses collectors before they fetch or write market data",async()=>{
+ const base=new MemoryTerminalHistoryStorage(()=>end);
+ const storage=Object.assign(base,{canGrow:async()=>false});
+ const history=new TerminalMarketHistory({storage,now:()=>end,namespace:"cache-capacity",
+  fetchTrades:async()=>{throw Error("Unexpected exchange fetch");},fetchBook:async()=>{throw Error("Unexpected order book fetch");}});
+ assert.deepEqual(await history.collect(),{alreadyRunning:false,trades:0,books:0,archives:0,capacityPaused:true});
+ assert.deepEqual(await history.collectLiveBooks(),{alreadyRunning:false,books:0,capacityPaused:true});
+ assert.equal(await storage.get("cache-capacity:terminal-public-history:v1:queue:"),null);
 });
 
 test("missing live versus unpublished or failed dated history has an honest count and retry reason",async()=>{
