@@ -124,7 +124,7 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
   const selection=useRef(selectedPathId);selection.current=selectedPathId;
   const waveSide=useMemo(()=>terminal?globalChartWaveSide(report,{researchPlan,selectedPathId}):undefined,[terminal,report,researchPlan,selectedPathId]);
   const fibRange = useMemo(()=>terminalFibonacciRange(report),[report]);
-  const fibAnchors = fibRange??globalFibonacciAnchors(report);
+  const fibAnchors = report.terminalSetup?fibRange:globalFibonacciAnchors(report);
   const overview=useMemo(()=>{const svg=globalReportChartSvg(report,{layers,selectedPathId,researchPlan,structure:chartView==="structure",fullHistory:chartView==="history",fitFibonacci:chartView==="fibonacci",quoteMarker:quote??undefined,waveQuote}),height=pro?709:530;return themeGlobalChartSvg(svg?.replace(/height="\d+" viewBox="0 0 1300 \d+"/,`height="${height}" viewBox="0 65 1300 ${height}"`)??"",appearance);},[report,layers,selectedPathId,researchPlan,pro,chartView,appearance,quote?.price,quote?.ts,quote?.kind,waveQuote]);
   useEffect(() => {
     const {report,researchPlan}=chartEvidence;
@@ -273,6 +273,7 @@ export function GlobalMarketChart({ report, selectedPathId, researchPlan, access
       if(!showWindow(globalStructuralWindow(report,true),Boolean(fibRange))||!fibRange)return;
       const prices=fibRange.levels.map(level=>level.price);
       if(quoteState.current)prices.push(quoteState.current.price);
+      if(formingState.current)prices.push(formingState.current.low,formingState.current.high);
       const min=Math.min(...prices),max=Math.max(...prices),margin=(max-min)*.08;
       chart.priceScale("right").setVisibleRange({from:Math.max(0,min-margin),to:max+margin});
       fittedFib=true;

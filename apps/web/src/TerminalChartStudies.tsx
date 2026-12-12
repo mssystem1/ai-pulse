@@ -13,6 +13,7 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
   const zh=report.lang==="zh";
   const label=(english:string,chinese:string)=>zh?chinese:english;
   const broad=globalChannelAvailability(report,"broad"),recent=globalChannelAvailability(report,"local");
+  const fibonacci=report.terminalSetup?terminalFibonacciRange(report):globalFibonacciAnchors(report);
   const hasChannel=Boolean(layers.channel&&broad.available||layers.localChannel&&recent.available);
   const available=(left:readonly {points:readonly unknown[]}[]|undefined)=>Boolean(left?.some(item=>item.points.length));
   const isEnabled=(value:GlobalChartLayers,key:keyof GlobalChartLayers)=>
@@ -59,7 +60,7 @@ export function TerminalChartStudies({report,layers,studies,visibility,onLayers,
         {toggle("channel",label("Wider trend channel","较宽趋势通道"),broad.reason||label("Fit to the last 180 primary candles.","取最近 180 根主周期 K 线。"),broad.available)}
         {toggle("channelMid",label("Channel midpoint","通道中线"),label("Halfway between the channel rails.","通道上下轨的中点。"),hasChannel)}
         {toggle("pivots",label("Confirmed pivots","已确认转折点"),label("Swing highs and lows confirmed by later candles.","由后续 K 线确认的摆动高点和低点。"),report.indicators.pivots.some(pivot=>pivot.confirmedAt!==null))}
-        {toggle("fibonacci",label("Fibonacci levels","斐波那契价位"),label("Retracements and extensions from the full completed-candle range on this timeframe.","根据此周期全部已收盘K线计算回撤与扩展。"),Boolean(terminalFibonacciRange(report)??globalFibonacciAnchors(report)))}
+        {toggle("fibonacci",label("Fibonacci levels","斐波那契价位"),label("Retracements and extensions from recent completed candles on this timeframe.","根据此周期近期已收盘K线计算回撤与扩展。"),Boolean(fibonacci))}
         {toggle("vwapBands",label("VWAP bands","VWAP 偏差带"),label("Dispersion around anchored VWAP.","锚定 VWAP 周围的离散度。"),Boolean(report.indicators.vwap?.bands?.length))}
         {toggle("allSmas","SMA 21/55/89/144/233",label("Longer trend averages.","更长周期的均线。"),available(report.indicators.sma))}
         {toggle("regression","Regression 120 ±2σ",label("Statistical fit over the saved candle window.","对已保存 K 线窗口做统计拟合。"),Boolean(report.indicators.regression?.mid.length))}

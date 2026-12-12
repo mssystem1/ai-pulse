@@ -24,7 +24,9 @@ test("Terminal Fibonacci anchors to primary history and renders extensions acros
   const report=fixture();
   report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Fixture"};
   report.snapshot.timeframe="1Wutc";
-  report.candles=report.candles.map((c,index)=>({...c,low:index===5?40:65,high:index===60?140:100}));
+  const week=604_800_000,start=Date.UTC(2023,0,2);
+  report.candles=report.candles.slice(0,160).map((c,index)=>({...c,ts:start+index*week,low:index===5?40:65,high:index===60?140:100}));
+  report.snapshot.observedAt=new Date(start+160*week).toISOString();
   const range=terminalFibonacciRange(report)!;
   assert.equal(range.a.ts,report.candles[5].ts);
   assert.equal(range.b.ts,report.candles[60].ts);
@@ -32,7 +34,7 @@ test("Terminal Fibonacci anchors to primary history and renders extensions acros
   assert.equal(range.levels.find(l=>l.kind==="extension"&&l.ratio===1.618)?.price,201.8);
   assert.ok(Math.abs(range.levels.find(l=>l.kind==="extension"&&l.ratio===4.236)!.price-463.6)<1e-8);
   assert.ok(range.levels.every(l=>l.price>0));
-  assert.equal(globalStructuralWindow(report,true),report.candles.length);
+  assert.equal(globalStructuralWindow(report,true),156);
   const complete=globalReportChartSvg(report,{layers:{fibonacci:true},fitFibonacci:true})!;
   assert.match(complete,/data-fib-kind="extension" data-fib-ratio="4.236"/);
   const before=JSON.stringify(report);
@@ -45,6 +47,32 @@ test("Terminal Fibonacci anchors to primary history and renders extensions acros
   assert.equal(falling.a.price,140);
   assert.equal(falling.b.price,40);
   assert.equal(falling.levels.find(l=>l.kind==="external"&&l.ratio===1.618)?.price,201.8);
+});
+
+test("Terminal Fibonacci bounds each timeframe and excludes old and forming extremes",()=>{
+  const profiles=[
+    ["15m",48,900_000,1.618], ["1H",48,3_600_000,1.618], ["4H",42,14_400_000,2.618],
+    ["1Dutc",60,86_400_000,4.236], ["1Wutc",156,604_800_000,4.236],
+  ] as const;
+  for(const [timeframe,bars,interval,maxRatio] of profiles){
+    const report=fixture(),start=Date.UTC(2023,0,2),template=report.candles[0];
+    report.terminalSetup={version:"terminal-single-v1",bias:"neutral",reason:"Fixture"};
+    report.snapshot.timeframe=timeframe;
+    report.snapshot.observedAt=new Date(start+(bars+3)*interval).toISOString();
+    report.candles=Array.from({length:bars+4},(_,index)=>({...template,ts:start+index*interval,
+      high:index<3||index===bars+3?64000:index===4?48400:48000,
+      low:index<3||index===bars+3?40000:index===bars?46900:47500,confirmed:index!==bars+3,
+    }));
+    const range=terminalFibonacciRange(report)!;
+    assert.equal(range.candleCount,bars,timeframe);
+    assert.deepEqual([range.a.price,range.b.price],[48400,46900],timeframe);
+    assert.equal(Math.max(...range.levels.map(level=>level.ratio)),maxRatio,timeframe);
+    assert.equal(report.candles.at(-globalStructuralWindow(report,true))?.ts,range.startTs,timeframe);
+    report.candles.splice(4,1);
+    const incomplete=terminalFibonacciRange(report)!;
+    assert.equal(incomplete.candleCount,bars-1,timeframe);
+    assert.deepEqual([incomplete.a.price,incomplete.b.price],[48000,46900],timeframe);
+  }
 });
 
 test("floating price ledger clears full target bands and role labels in both themes",()=>{

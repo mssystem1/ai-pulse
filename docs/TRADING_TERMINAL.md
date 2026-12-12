@@ -63,7 +63,15 @@ The primary close fixes the evidence cutoff for a new setup. The planner uses op
 
 The setup view shows candles, volume, EMA 12/25, anchored VWAP and its bands, support and resistance, RSI 14, and captured volume profile and footprints when available. **More chart studies** controls those displays and the optional averages, regression and volatility studies. **Structure view** enables wave hypotheses, longer trend studies and one supported parallel channel.
 
-Enable **Fibonacci levels** under **More chart studies**. A and B are the high and low of the saved completed candles on the selected timeframe, in chronological order. Solid lines mark retracements. Dashed extensions and external retracements mark measured prices outside that range in either direction, up to 4.236×. **Fit Fibonacci range** brings the full candle history and projected prices into view. **Reset view** restores the usual price scale.
+Enable **Fibonacci levels** under **More chart studies**. A and B are the high and low wicks of the recent completed candles on the selected timeframe, in chronological order. Solid lines mark retracements and dashed lines mark projections outside the range. **Fit Fibonacci range** brings the measured candles and their projections into view. **Reset view** restores the usual scale.
+
+| Timeframe | Maximum lookback | Farthest projection |
+| --- | --- | --- |
+| 15m | 48 candles (12 hours) | 1.618× |
+| 1H | 48 candles (48 hours) | 1.618× |
+| 4H | 42 candles (7 days) | 2.618× |
+| 1D | 60 candles (60 days) | 4.236× |
+| 1W | 156 candles (3 years) | 4.236× |
 
 Turn on **Wave hypotheses** to see confirmed patterns in the completed candles. The chart draws consolidation rails from two lower highs and two higher lows, marks the completed breakout, and shows the sweep and subsequent hold when price reclaims a prior swing. If the swing count passes its validation rules, the chart labels its anchors. The panel lists up to three forward price references for the selected direction with their calculation basis. **Show on chart** fits the confirmed structure. Trade plans show entry, protection and take-profit zones.
 

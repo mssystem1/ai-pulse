@@ -145,7 +145,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
   if(fibRange){
     const {a,b,levels:rangeLevels}=fibRange,edge=g.plotRight??right,rows:number[]=[];
     const zh=report.lang==="zh";
-    svg+=`<g data-fibonacci="primary-candle-range" data-anchor-a="${a.ts}" data-anchor-b="${b.ts}">`;
+    svg+=`<g data-fibonacci="primary-candle-range" data-lookback-bars="${fibRange.candleCount}" data-anchor-a="${a.ts}" data-anchor-b="${b.ts}">`;
     for(const {ratio,price,kind} of rangeLevels){
       const y=g.y(price);
       if(!visible(y))continue;
@@ -161,7 +161,7 @@ export function globalChartAnnotations(report: GlobalReport, g: GlobalChartCoord
       svg+="</g>";
     }
     svg+="</g>";
-  } else if (pro && options.layers?.fibonacci && report.indicators.fibonacci.length) {
+  } else if (pro && options.layers?.fibonacci && !report.terminalSetup && report.indicators.fibonacci.length) {
     const measured = globalFibonacciAnchors(report);
     if (measured) {
       const { a, b } = measured;

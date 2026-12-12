@@ -1,8 +1,9 @@
-import type {GlobalReport} from "@pulse/schemas";
+import {candleTimeframeMs,type GlobalReport} from "@pulse/schemas";
 import type {GlobalChartLayers} from "./globalChart.js";
 import {globalChannelBounds} from "./globalChannels.js";
 import {globalFrameReference} from "./globalContext.js";
 import {globalSetupStudySeries} from "./globalSetupStudies.js";
+import type {TerminalTimeframe} from "./terminal.js";
 
 export type GlobalStructuralLayers={studyScale?:"setup"|"context";channel?:boolean;localChannel?:boolean;regression?:boolean;fibonacci?:boolean;range?:boolean;ema?:boolean;vwap?:boolean;vwapBands?:boolean;volumeProfile?:boolean;footprint?:boolean;waves?:boolean};
 export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
@@ -15,7 +16,8 @@ export function globalDefaultChartLayers(report:GlobalReport):GlobalChartLayers{
 export function globalStructureChartLayers(report:GlobalReport):GlobalChartLayers{
   const pro=report.tier==="pro";
   const broad=globalChannelAvailability(report,"broad").available;
-  return {studyScale:"context",channel:!report.terminalSetup||broad,localChannel:!report.terminalSetup||!broad&&globalChannelAvailability(report,"local").available,allSmas:pro,sma:true,regression:pro,fibonacci:pro&&Boolean(terminalFibonacciRange(report)??globalMeasuredFib(report)),waves:true,ema:false,vwap:false,vwapBands:false,range:Boolean(report.terminalSetup)};
+  const fib=report.terminalSetup?terminalFibonacciRange(report):globalMeasuredFib(report);
+  return {studyScale:"context",channel:!report.terminalSetup||broad,localChannel:!report.terminalSetup||!broad&&globalChannelAvailability(report,"local").available,allSmas:pro,sma:true,regression:pro,fibonacci:pro&&Boolean(fib),waves:true,ema:false,vwap:false,vwapBands:false,range:Boolean(report.terminalSetup)};
 }
 export function globalMeasuredFib(report:GlobalReport){
   const levels=report.indicators.fibonacci,ids=levels[0]?.anchorIds,anchors=[...report.indicators.pivots,...report.waveCount.anchors];
@@ -27,12 +29,35 @@ export function globalMeasuredFib(report:GlobalReport){
   return {a,b};
 }
 
-/** Use the full saved primary candle range. The quote and higher timeframe
- * context cannot move these anchors before the next completed candle. */
+const fibonacciProfiles={
+  "15m":{bars:48,extensions:[1.272,1.618]},
+  "1H":{bars:48,extensions:[1.272,1.618]},
+  "4H":{bars:42,extensions:[1.272,1.618,2.618]},
+  "1Dutc":{bars:60,extensions:[1.272,1.618,2.618,4.236]},
+  "1Wutc":{bars:156,extensions:[1.272,1.618,2.618,4.236]},
+} satisfies Record<TerminalTimeframe,{bars:number;extensions:number[]}>;
+
+/** Measure recent completed wicks on the selected timeframe. Bound the time
+ * span as well as the bar count so a history gap cannot pull in older prices. */
 export function terminalFibonacciRange(report:GlobalReport){
-  if(!report.terminalSetup || report.candles.length<2)return null;
-  let high=report.candles[0],low=high;
-  for(const candle of report.candles){
+  if(!report.terminalSetup)return null;
+  const frame=report.snapshot.timeframe;
+  const canonical=frame==="1D"?"1Dutc":frame==="1W"?"1Wutc":frame;
+  if(!Object.hasOwn(fibonacciProfiles,canonical))return null;
+  const profile=fibonacciProfiles[canonical as TerminalTimeframe],duration=candleTimeframeMs(frame);
+  const cutoff=Date.parse(report.snapshot.observedAt);
+  let lastIndex=report.candles.length-1;
+  for(;lastIndex>=0;lastIndex--){
+    const candle=report.candles[lastIndex];
+    if(candle.confirmed&&candle.ts+duration<=cutoff)break;
+  }
+  if(lastIndex<1)return null;
+  const earliest=report.candles[lastIndex].ts-duration*(profile.bars-1);
+  const candidates=report.candles.slice(Math.max(0,lastIndex-profile.bars+1),lastIndex+1)
+    .filter(candle=>candle.confirmed&&candle.ts>=earliest);
+  if(candidates.length<2)return null;
+  let high=candidates[0],low=high;
+  for(const candle of candidates){
     if(candle.high>high.high)high=candle;
     if(candle.low<low.low)low=candle;
   }
@@ -42,13 +67,13 @@ export function terminalFibonacciRange(report:GlobalReport){
   const [a,b]=upper.ts<lower.ts?[upper,lower]:[lower,upper];
   const span=b.price-a.price;
   const ratios=[0,.236,.382,.5,.618,.786,1];
-  const multiples=[1.272,1.618,2.618,4.236];
+  const multiples=profile.extensions;
   const levels=[
     ...ratios.map(ratio=>({kind:"retracement" as const,ratio,price:b.price-span*ratio})),
     ...multiples.map(ratio=>({kind:"extension" as const,ratio,price:a.price+span*ratio})),
     ...multiples.map(ratio=>({kind:"external" as const,ratio,price:b.price-span*ratio})),
   ].filter(level=>Number.isFinite(level.price)&&level.price>0);
-  return {a,b,levels};
+  return {a,b,levels,candleCount:candidates.length,startTs:candidates[0].ts};
 }
 /** Fit the evidence that defines this structure, rather than cropping to its
  * last two labels. Full history / Fib anchors remain explicit larger views. */
@@ -56,7 +81,8 @@ export function globalStructuralWindow(report:GlobalReport,fitFib=false){
   const count=report.candles.length,minimum=report.strategy?Math.min(260,report.strategy.lookbackBars):/[WM]/.test(report.snapshot.timeframe)?120:/D/.test(report.snapshot.timeframe)?90:96;
   const times=[...(report.indicators.channels??[]).map(c=>c.startTs),...report.waveCount.anchors.map(a=>a.ts),...(report.range?[report.range.startTs]:[])];
   if(fitFib){
-    if(terminalFibonacciRange(report))return count;
+    const range=terminalFibonacciRange(report);
+    if(range)return count-report.candles.findIndex(candle=>candle.ts===range.startTs);
     const fib=globalMeasuredFib(report);if(fib)times.push(fib.a.ts,fib.b.ts);
   }
   const earliest=Math.min(...times),index=report.candles.findIndex(c=>c.ts>=earliest),needed=index<0?minimum:count-index+6;
@@ -79,7 +105,7 @@ export function globalStructuralScaleValues(report:GlobalReport,start:number,lay
     for(const ts of [segment[0]?.ts,segment.at(-1)?.ts]){if(ts===undefined)continue;const b=globalChannelBounds(report,channel,ts);if(b&&b.lower>0)values.push(b.lower,b.upper);}
   }
   if(layers.regression&&report.tier==="pro")for(const rail of [report.indicators.regression?.lower,report.indicators.regression?.upper])values.push(...(rail??[]).filter(p=>p.ts>=start&&p.ts<=end&&p.value>0).map(p=>p.value));
-  if(layers.fibonacci&&!terminalFibonacciRange(report)){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
+  if(layers.fibonacci&&!report.terminalSetup){const fib=globalMeasuredFib(report);if(fib&&fib.a.ts>=start)values.push(fib.a.price,fib.b.price);}
   return values;
 }
 export function globalFibonacciDescription(report:GlobalReport):string[]{
@@ -87,9 +113,10 @@ export function globalFibonacciDescription(report:GlobalReport):string[]{
   if(range){
     const zh=report.lang==="zh";
     const format=(p:typeof range.a)=>`${p.price.toLocaleString(zh?"zh-CN":"en-US",{maximumFractionDigits:report.snapshot.pricePrecision})} · ${new Date(p.ts).toISOString().slice(0,16).replace("T"," ")} UTC`;
-    return [`Fibonacci · ${globalFrameReference(report.snapshot.timeframe)} · ${report.candles.length} ${zh?"根已收盘K线":"completed candles"} · A ${format(range.a)} → B ${format(range.b)}.`,
+    return [`Fibonacci · ${globalFrameReference(report.snapshot.timeframe)} · ${zh?`最近 ${range.candleCount} 根已收盘K线`:`Last ${range.candleCount} completed candles`} · A ${format(range.a)} → B ${format(range.b)}.`,
       zh?"实线表示回撤，虚线表示区间外的投射价位。":"Solid lines are retracements. Dashed lines are measured levels beyond the range."];
   }
+  if(report.terminalSetup)return [];
   const fib=globalMeasuredFib(report);if(!fib)return [];
   if(report.decisionVersion==="decision-v5")return [`Fibonacci · ${globalFrameReference(report.snapshot.timeframe)} · ${report.lang==="zh"?"已测量摆动":"measured swing"} ${new Date(fib.a.ts).toISOString().slice(0,10)} → ${new Date(fib.b.ts).toISOString().slice(0,10)}.`];
   const zh=report.lang==="zh",format=(p:typeof fib.a)=>`${p.price.toLocaleString(zh?"zh-CN":"en-US",{maximumFractionDigits:report.snapshot.pricePrecision})} · ${new Date(p.ts).toISOString().slice(0,16).replace("T"," ")} UTC`;
